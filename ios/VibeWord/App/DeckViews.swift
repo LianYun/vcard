@@ -138,3 +138,51 @@ extension AppStore {
         }
     }
 }
+
+struct DeckStudyView: View {
+    @EnvironmentObject private var store: AppStore
+    @Environment(\.dismiss) private var dismiss
+    @State private var selected: String?
+    @State private var replacing = false
+    @State private var studying = false
+    @State private var starting = false
+
+    var body: some View {
+        List {
+            Section {
+                DeckTree { selected = $0 }
+            }
+            if let selected {
+                Section {
+                    Text(store.library.deckPath(selected)).font(.headline)
+                    let count = store.deckStudyCount(selected)
+                    Text(L("{0} 张 · 今日可学 {1}", "\(store.library.cards.filter { store.library.inDeck($0, selected) }.count)", "\(count)"))
+                    if count == 0 { Text(L("当前范围暂无待学卡片")).foregroundStyle(.secondary) }
+                    Button(L("开始学习 · {0} 张", "\(count)")) {
+                        if store.queue.isEmpty { start() } else { replacing = true }
+                    }.disabled(count == 0 || starting).accessibilityIdentifier("decks.start")
+                }
+            }
+        }
+        .disabled(starting)
+        .navigationTitle(L("按牌组学习"))
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar { Button(L("关闭")) { dismiss() }.disabled(starting) }
+        .confirmationDialog(L("开始新的复习？"), isPresented: $replacing, titleVisibility: .visible) {
+            Button(L("开始新的复习")) { start() }
+        } message: { Text(L("已保存的评分会保留，当前未完成队列将重新安排。")) }
+        .fullScreenCover(isPresented: $studying) {
+            NavigationStack { StudyView() }.modifier(StoreErrorAlert())
+        }
+    }
+
+    private func start() {
+        guard let selected, !starting else { return }
+        starting = true
+        Task {
+            defer { starting = false }
+            // Match the deck preview, independent of the saved tag scope.
+            if await store.startSession(scope: StudyScope(), deckId: selected) { studying = true }
+        }
+    }
+}

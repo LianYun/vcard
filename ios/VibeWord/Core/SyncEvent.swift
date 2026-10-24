@@ -363,3 +363,32 @@ public enum AIConfirmation {
         return [add, seed]
     }
 }
+
+
+extension Library {
+    /// Rename saved scope references with card tags; removal keeps the old unmatched
+    /// scope reference so deleting a tag never widens the user's study selection.
+    public func tagEvents(_ old: String, renamedTo name: String?) -> [SyncEvent] {
+        let replacement = name?.trimmingCharacters(in: .whitespacesAndNewlines)
+        var events = cards.filter { ($0.tags ?? []).contains(old) }.map { original in
+            var card = original
+            var tags = (card.tags ?? []).filter { $0 != old }
+            if let replacement, !replacement.isEmpty { tags.append(replacement) }
+            card.tags = Array(Set(tags)).sorted()
+            return SyncEvent(kind: .edit, card: card)
+        }
+        if let replacement, !replacement.isEmpty {
+            var scope = studyScope
+            scope.rules = scope.rules.map { rule in
+                var rule = rule
+                rule.tags = rule.tags.map { Array(Set($0.map { $0 == old ? replacement : $0 })).sorted() }
+                return rule
+            }
+            if scope != studyScope {
+                var event = SyncEvent(kind: .studyConfig); event.studyScope = scope
+                events.append(event)
+            }
+        }
+        return events
+    }
+}

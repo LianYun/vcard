@@ -54,9 +54,11 @@ final class SettingsDraft: ObservableObject {
         let wasEnabled = persistence.iCloudEnabled
         try await persistence.setICloudEnabled(next.cloud)
         do {
-            var event = SyncEvent(kind: .studyConfig, limit: next.limit)
-            event.studyScope = next.scope
-            try await persistence.append([event])
+            if next.limit != baseline.limit || next.scope != baseline.scope {
+                var event = SyncEvent(kind: .studyConfig, limit: next.limit)
+                event.studyScope = next.scope
+                try await persistence.append([event])
+            }
         } catch {
             try? await persistence.setICloudEnabled(wasEnabled)
             throw error
@@ -73,11 +75,20 @@ struct SettingsView: View {
     @EnvironmentObject private var persistence: Persistence
     @ObservedObject var draft: SettingsDraft
     var onSave: () -> Void
+    @AppStorage("vibe-word.interface-appearance") private var appearance = "system"
     @State private var backups = false
     var body: some View {
         let _ = interfaceLanguage
         Form {
-            Section { NavigationLink { SchedulerSettingsView() } label: { Label(L("智能复习"), systemImage: "brain") } }
+            Section {
+                Picker(L("外观"), selection: $appearance) {
+                    Text(L("跟随系统")).tag("system")
+                    Text(L("浅色")).tag("light")
+                    Text(L("深色")).tag("dark")
+                }.accessibilityIdentifier("settings.appearance")
+            } header: { Text(L("外观")) }
+            footer: { Text(L("立即生效并自动保存，所有页面使用同一外观。")) }
+            Section { NavigationLink { SchedulerSettingsView() } label: { Label(L("智能复习"), systemImage: "brain") }.accessibilityIdentifier("settings.scheduler") }
             Section {
                 Picker(L("语言"), selection: $draft.value.language) {
                     Text(L("跟随系统")).tag("system")

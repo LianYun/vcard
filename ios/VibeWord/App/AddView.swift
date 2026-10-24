@@ -4,49 +4,88 @@ struct AddView: View {
     @AppStorage(AppLanguage.key, store: AppLanguage.defaults) private var interfaceLanguage = "system"
     @EnvironmentObject private var store: AppStore
     var initialDeckID = "default"
+    var initialTags: [String] = []
     @State private var targetDeckID = "default"
     let jump: (String) -> Void
     var onSettings: () -> Void = {}
     @State private var front = ""
+    @State private var tagsText = ""
     @State private var feedback = ""
-    @State private var creating = false
     @State private var submitting = false
+    @State private var initialized = false
     private var word: String { front.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var selectedTags: [String] { tagsText.components(separatedBy: CharacterSet(charactersIn: ",，\n")).map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty } }
+    private var availableTags: [String] { Array(Set(store.library.cards.flatMap { $0.tags ?? [] })).sorted().filter { !selectedTags.contains($0) } }
     var body: some View {
-        // Register the preference read so existing screens refresh without losing view state.
         let _ = interfaceLanguage
         Form {
-            Section { DeckPicker(selection: $targetDeckID) }
-            Section { Button(L("创建卡片"), systemImage: "plus.rectangle") { creating = true } }
-            Section(L("AI 添加")) {
-                TextField(L("单词 / 正面"), text: $front, axis: .vertical).textInputAutocapitalization(.never)
+            Section {
+                TextField(L("输入一个单词、短语或完整句子…"), text: $front, axis: .vertical)
+                    .lineLimit(4...8).textInputAutocapitalization(.never)
                     .accessibilityIdentifier("add.front")
-                Button(L("AI 生成（后台）"), systemImage: "sparkles") {
-                    guard !submitting else { return }
-                    submitting = true
-                    Task {
-                        defer { submitting = false }
-                        do { try await store.enqueue(word, targetDeckId: targetDeckID); feedback = L("已加入任务队列"); clear() }
-                        catch { store.error = error.localizedDescription }
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack {
+                        ForEach(["serendipity", "break the ice", "Every cloud has a silver lining."], id: \.self) { example in
+                            Button(example) { front = example }.buttonStyle(.bordered).font(.caption)
+                        }
                     }
-                }.disabled(submitting || word.isEmpty || !store.library.llm.isConfigured)
+                }
+            } header: { Text(L("学习内容")) }
+            footer: { Text(L("每次提交一项内容，使用设置中的 AI 模型生成。")) }
+            Section {
+                DeckPicker(selection: $targetDeckID)
+                TextField(L("标签（用逗号分隔，清空可移除）"), text: $tagsText).accessibilityIdentifier("add.tags")
+                if !availableTags.isEmpty {
+                    Menu(L("选择已有标签")) {
+                        ForEach(availableTags, id: \.self) { tag in
+                            Button(tag) { tagsText = (selectedTags + [tag]).joined(separator: ", ") }
+                        }
+                    }
+                }
+            } header: { Text(L("卡片归属")) }
+            Section {
+                Label(L("将生成英→中、中→英两张草稿"), systemImage: "rectangle.on.rectangle")
+                    .font(.subheadline).foregroundStyle(.secondary)
+                Button(action: submit) {
+                    HStack { Spacer(); Label(L(submitting ? "提交中…" : "生成卡片"), systemImage: "sparkles"); Spacer() }.padding(.vertical, 6)
+                }.buttonStyle(.borderedProminent)
+                    .disabled(submitting || word.isEmpty || !store.library.llm.isConfigured)
                     .accessibilityIdentifier("add.generate")
                 if !store.library.llm.isConfigured {
                     Text(L("请先在桌面端配置 AI 模型，并通过 iCloud 同步到此设备。")).font(.caption).foregroundStyle(.secondary)
                     Button(L("打开同步设置"), action: onSettings)
                 }
-                if !feedback.isEmpty { Text(localizedMessage(feedback)).font(.caption).foregroundStyle(.green) }
-            }
-            Section { NavigationLink(L("查看任务队列")) { TaskQueueView() } }
+                if !feedback.isEmpty { Text(feedback).font(.caption).foregroundStyle(.green).accessibilityIdentifier("add.feedback") }
+                NavigationLink { TaskQueueView(onViewCard: jump) } label: {
+                    Label(L("查看进度与审核"), systemImage: "list.bullet.rectangle")
+                }.accessibilityIdentifier("add.tasks")
+            } footer: { Text(L("生成结果需逐张审核，确认后才进入卡片库。")) }
             Section { Text(L("切换页面后会继续生成。iOS 在应用进入后台后可能暂停网络任务；再次打开可继续或重试。")).font(.caption).foregroundStyle(.secondary) }
-        }.navigationTitle(L("添加卡片")).navigationBarTitleDisplayMode(.inline)
-        .onAppear { targetDeckID = initialDeckID }
-        .sheet(isPresented: $creating) { EditCardView(card: newCard, creating: true) }
+        }.navigationTitle(L("AI 添加")).navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                NavigationLink { TaskQueueView(onViewCard: jump) } label: { Label(L("任务队列"), systemImage: "list.bullet.rectangle") }.accessibilityIdentifier("add.tasks.top")
+            }
+        }
+        .onAppear {
+            guard !initialized else { return }; initialized = true
+            targetDeckID = initialDeckID; tagsText = initialTags.joined(separator: ", ")
+        }
         .modifier(KeyboardDoneModifier())
-
     }
-    private var newCard: Card { var card = Card(front: "", back: ""); card.deckId = targetDeckID; return card }
-    private func clear() { finishTextInput(); front = "" }
+    private func submit() {
+        guard !submitting else { return }
+        let submitted = word, deck = targetDeckID, tags = selectedTags
+        submitting = true
+        Task {
+            defer { submitting = false }
+            do {
+                try await store.enqueue(submitted, targetDeckId: deck, targetTags: tags)
+                feedback = L("已提交「{0}」，可继续添加内容。", submitted)
+                if word == submitted { front = ""; finishTextInput() }
+            } catch { store.error = error.localizedDescription }
+        }
+    }
 }
 
 struct EditCardView: View {

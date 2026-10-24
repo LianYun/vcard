@@ -3,11 +3,14 @@ import XCTest
 
 final class AITaskTests: XCTestCase {
     func testTargetDeckCompatibilityAndMissingDeckConfirmation() throws {
-        var task = AITask(word: "word"); task.targetDeckId = "topic"
+        var task = AITask(word: "word"); task.targetDeckId = "topic"; task.targetTags = ["work", "travel"]
         let data = try JSONEncoder().encode(task)
         XCTAssertEqual(try JSONDecoder().decode(AITask.self, from: data).targetDeckId, "topic")
+        XCTAssertEqual(try JSONDecoder().decode(AITask.self, from: data).targetTags, ["work", "travel"])
         var legacy = try JSONSerialization.jsonObject(with: data) as! [String: Any]
         legacy.removeValue(forKey: "targetDeckId")
+        legacy.removeValue(forKey: "targetTags")
+        XCTAssertNil(try JSONDecoder().decode(AITask.self, from: JSONSerialization.data(withJSONObject: legacy)).targetTags)
         XCTAssertNil(try JSONDecoder().decode(AITask.self, from: JSONSerialization.data(withJSONObject: legacy)).targetDeckId)
         var card = Card(front: "word", back: "meaning"); card.deckId = "topic"
         XCTAssertThrowsError(try AIConfirmation.events(existing: [], draftID: "missing", card: card))

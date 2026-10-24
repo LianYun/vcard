@@ -14,6 +14,7 @@ struct ReadingView: View {
     @State private var large = false
     @State private var restoring = true
     @State private var editing: Card?
+    @State private var regenerating: Card?
     @State private var deleting = false
     @Environment(\.dismiss) private var dismiss
     init(route: ReadingRoute) { self.route = route; _currentID = State(initialValue: route.id) }
@@ -42,6 +43,7 @@ struct ReadingView: View {
                     Menu {
                         Toggle(L("放大正文"), isOn: $large)
                         Button(L("编辑内容")) { editing = card }
+                        Button(L("重新生成")) { regenerating = card }.disabled(card.anki != nil)
                         Button(L(store.library.controls[card.id]?.suspended == true ? "恢复学习" : "暂停这张卡")) { Task { await store.control(card) { $0.suspended = !($0.suspended ?? false) }  } }
                         Button(L("删除"), role: .destructive) { deleting = true }
                     } label: { Image(systemName: "ellipsis.circle") }.accessibilityLabel(L("阅读工具"))
@@ -71,6 +73,7 @@ struct ReadingView: View {
             do { try await Task.sleep(for: .milliseconds(250)); if !restoring { remember() } } catch { }
         }
         .onDisappear { remember() }
+        .sheet(item: $regenerating) { card in RegenerateCardView(card: card) {} }
         .sheet(item: $editing) { EditCardView(card: $0).modifier(StoreErrorAlert()) }
         .confirmationDialog(L("删除卡片及其学习进度？"), isPresented: $deleting, titleVisibility: .visible) {
             Button(L("删除"), role: .destructive) { Task {

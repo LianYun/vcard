@@ -501,8 +501,9 @@ body {
 .task-detail details label { display:grid; gap:8px; margin:12px 0; }
 .task-review-footer { flex-shrink:0; border-top:1px solid var(--ui-line); padding:16px 24px; display:flex; flex-wrap:wrap; align-items:center; justify-content:flex-end; gap:10px 16px; }
 .task-review-footer .task-actions { margin:0; }
-.task-review-scope { flex:1 1 160px; order:-1; min-width:0; font-size:12px; }
-.task-review-scope .section-copy { font-size:11px; margin-top:5px; }
+.task-detail-header .task-detail-meta { white-space:normal; overflow-wrap:anywhere; }
+.task-regenerate-panel { width:100%; display:grid; gap:8px; font-size:13px; }
+.task-regenerate-panel button { justify-self:end; }
 .task-empty { padding:32px 20px; text-align:center; }
 .task-back { display:none; }
 .task-badge { margin-left:auto; font-size:12px; }
@@ -513,7 +514,6 @@ body {
   .task-layout { grid-template-columns:250px minmax(0,1fr); gap:14px; }
   .task-detail-header,.task-detail-body { padding:18px; }
   .task-review-footer { padding:14px 18px; }
-  .task-review-scope { flex-basis:100%; }
 }
 @media(max-width:800px) {
   .task-page { gap:14px; }
@@ -528,7 +528,7 @@ body {
   .task-draft-switcher { gap:6px; margin-top:12px; }
   .task-direction-tabs { gap:18px; margin-top:12px; }
   .task-direction-tab { font-size:13px; gap:6px; }
-  .task-review-footer .task-actions { width:100%; flex-wrap:nowrap; gap:6px; }
+  .task-review-footer .task-actions { width:100%; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px; }
   .mac-app .task-review-footer button { flex:1; min-width:0; padding:8px 5px; font-size:12px; }
 }
 .task-detail-header-tabs { padding-bottom:0; }

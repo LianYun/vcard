@@ -4,6 +4,7 @@ import UniformTypeIdentifiers
 
 @main
 struct VibeWordApp: App {
+    @AppStorage("vibe-word.interface-appearance") private var appearance = "system"
     @AppStorage(AppLanguage.key, store: AppLanguage.defaults) private var interfaceLanguage = "system"
     @StateObject private var persistence: Persistence
     @StateObject private var store: AppStore
@@ -16,6 +17,7 @@ struct VibeWordApp: App {
         WindowGroup {
             RootView().environmentObject(store).environmentObject(persistence)
                 .tint(.indigo)
+                .preferredColorScheme(appearance == "dark" ? .dark : appearance == "light" ? .light : nil)
                 .environment(\.locale, Locale(identifier: AppLanguage.resolve(interfaceLanguage, languages: Locale.preferredLanguages)))
         }
     }
@@ -34,7 +36,7 @@ struct RootView: View {
     private var aiBadge: Text? {
         let count = store.tasks.reduce(0) { $0 + $1.readyCount }
         if count > 0 { return Text(String(count)) }
-        return store.tasks.contains { ["queued", "running"].contains($0.status) } ? Text("●") : nil
+        return store.tasks.contains { ["queued", "running", "failed", "paused"].contains($0.status) } ? Text("●") : nil
     }
     var body: some View {
         let _ = interfaceLanguage
@@ -45,12 +47,12 @@ struct RootView: View {
                         ReviewHomeView(onStudy: {
                             Task { if !store.queue.isEmpty { studying = true } else if await store.startSession() { studying = true } }
                         }, onRead: { tab = 1 }, onSettings: { settings = true })
-                    }.tabItem { Label(L("复习"), systemImage: "rectangle.on.rectangle") }.tag(0)
+                    }.tabItem { Label(AppLanguage.current == "en" ? L("今天") : L("今日练习"), systemImage: "rectangle.on.rectangle").accessibilityLabel(L("今日练习")) }.tag(0)
+                    NavigationStack { LearningCalendarView() }
+                        .tabItem { Label(AppLanguage.current == "en" ? L("日历") : L("学习日历"), systemImage: "calendar").accessibilityLabel(L("学习日历")) }.tag(3)
                     CardsView(highlighted: $highlighted, onSettings: { settings = true })
-                        .tabItem { Label(L("卡片"), systemImage: "books.vertical") }.tag(1)
-                    NavigationStack { TaskQueueView() }
-                        .tabItem { Label(L("任务队列"), systemImage: "list.bullet.rectangle") }
-                        .badge(aiBadge).tag(2)
+                        .tabItem { Label(L("卡片"), systemImage: "books.vertical").accessibilityLabel(L("卡片")) }
+                        .badge(aiBadge).tag(1)
                 }
             } else if let error = persistence.error {
                 ContentUnavailableView(L("无法打开数据"), systemImage: "externaldrive.badge.exclamationmark", description: Text(localizedMessage(error)))

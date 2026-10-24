@@ -2,6 +2,11 @@ import XCTest
 @testable import VibeWordCore
 
 final class CoreTests: XCTestCase {
+    func testObsidianExportKeepsParagraphsInsideCards() {
+        let cards = [Card(front: "word", back: "Meaning\n\nMore detail", example: "Example\r\n\r\ncontinuation"), Card(front: "other", back: "Answer")]
+        XCTAssertEqual(CardFile(cards: cards).obsidianMarkdown, "#flashcards\n\nword\n?\nMeaning  \nMore detail  \n*Example  \ncontinuation*\n\nother\n?\nAnswer\n")
+    }
+
     struct Fixtures: Decodable {
         struct Grade: Decodable { var previous: SchedulingState; var quality: Int; var next: SchedulingState }
         var cardsPrompt: String; var imagePrompt: String

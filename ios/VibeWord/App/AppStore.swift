@@ -249,11 +249,12 @@ final class AppStore: ObservableObject {
         aiWrites = write
         try await write.value
     }
-    func enqueue(_ word: String, targetDeckId: String = "default") async throws {
+    func enqueue(_ word: String, targetDeckId: String = "default", targetTags: [String] = []) async throws {
         guard library.llm.isConfigured else { throw OpenFormat.failure("请先在设置中配置 AI 模型") }
         guard !word.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw OpenFormat.failure("请先输入一个英文单词") }
         guard library.decks.contains(where: { $0.id == targetDeckId }) else { throw OpenFormat.failure("牌组不存在，请重新选择") }
         var task = AITask(word: word.trimmingCharacters(in: .whitespacesAndNewlines)); task.targetDeckId = targetDeckId
+        task.targetTags = Array(Set(targetTags.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty })).sorted()
         let submitted = task
         try await mutateAI { $0.insert(submitted, at: 0) }; kick()
     }
@@ -281,6 +282,15 @@ final class AppStore: ObservableObject {
             tasks[i].status = status == "queued" && !tasks[i].drafts.isEmpty ? (tasks[i].readyCount > 0 ? "review" : "done") : status; tasks[i].error = nil
         }
         kick()
+    }
+    func deleteAITask(_ id: String) async throws {
+        // Cancel the worker before the serialized removal so a late response cannot recreate it.
+        workers[id]?.cancel()
+        try await mutateAI { $0.removeAll { $0.id == id } }
+        pendingAI[id] = nil
+    }
+    func renameTag(_ old: String, to name: String?) async throws {
+        _ = try await persistence.commit { $0.tagEvents(old, renamedTo: name) }
     }
     func clearFinishedAI() async throws {
         try await mutateAI { $0.removeAll { ["done", "cancelled"].contains($0.status) && $0.readyCount == 0 } }
@@ -358,7 +368,7 @@ final class AppStore: ObservableObject {
                     var card = card
                     let direction = task.expected == nil ? (offset == 0 ? "enToCn" : "cnToEn") : "replacement"
                     let draftID = id + ":" + direction
-                    if task.expected == nil { card.id = "custom:ai:" + draftID; card.noteId = "note:ai:" + id; card.deckId = task.targetDeckId ?? "default" }
+                    if task.expected == nil { card.id = "custom:ai:" + draftID; card.noteId = "note:ai:" + id; card.deckId = task.targetDeckId ?? "default"; card.tags = task.targetTags }
                     return AIDraft(id: draftID, direction: direction, card: card)
                 }
                 pendingAI[id] = drafts

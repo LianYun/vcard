@@ -10,6 +10,9 @@ struct ReviewHomeView: View {
     @State private var scope = false
     @State private var ahead = false
     @State private var statistics = false
+    @State private var decks = false
+    @State private var quick = false
+    @State private var forgotten = false
     private var selection: StudySelection { StudySelection.make(library: store.library, scope: store.library.studyScope) }
     private var hasWork: Bool { !store.queue.isEmpty || !selection.reviews.isEmpty || !selection.fresh.isEmpty }
 
@@ -46,7 +49,14 @@ struct ReviewHomeView: View {
                 }
                 .padding(24).background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 24))
 
-                HStack(spacing: 12) {
+                NavigationLink { SchedulerSettingsView() } label: { Label(L("智能复习"), systemImage: "brain") }
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 140), spacing: 12)], spacing: 12) {
+                    Button { decks = true } label: { shortcut("按牌组学习", "rectangle.stack") }
+                        .accessibilityIdentifier("review.deckStudy")
+                    Button { quick = true } label: { shortcut("快速学习", "bolt") }
+                        .accessibilityIdentifier("review.quickLearning")
+                    Button { forgotten = true } label: { shortcut("最近反复忘记的卡片", "arrow.counterclockwise") }
+                        .accessibilityIdentifier("review.forgotten")
                     Button { scope = true } label: { shortcut("按标签复习", "tag") }
                         .accessibilityIdentifier("cards.tagStudy")
                     Button { ahead = true } label: { shortcut("提前复习", "calendar") }
@@ -83,13 +93,16 @@ struct ReviewHomeView: View {
             }.padding(20).frame(maxWidth: 640).frame(maxWidth: .infinity)
         }
         .background(Color(.systemGroupedBackground))
-        .navigationTitle(L("复习"))
+        .navigationTitle(L("今日练习"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button(L("设置"), systemImage: "gearshape", action: onSettings).accessibilityIdentifier("open.settings")
             }
         }
+        .sheet(isPresented: $decks) { NavigationStack { DeckStudyView() }.modifier(StoreErrorAlert()) }
+        .fullScreenCover(isPresented: $quick) { NavigationStack { QuickLearningView(cards: store.library.cards, title: "快速学习", exitTitle: "返回复习") } }
+        .fullScreenCover(isPresented: $forgotten) { NavigationStack { QuickLearningView(cards: store.library.cards, title: "最近反复忘记的卡片", exitTitle: "返回复习", fixedFilter: .forgotten) } }
         .sheet(isPresented: $scope) { NavigationStack { TagStudyView() }.modifier(StoreErrorAlert()) }
         .sheet(isPresented: $ahead) { NavigationStack { StudyCenterView(section: 0) }.modifier(StoreErrorAlert()) }
         .sheet(isPresented: $statistics) { NavigationStack { StudyCenterView(section: 1) }.modifier(StoreErrorAlert()) }

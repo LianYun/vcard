@@ -192,3 +192,18 @@ public struct RegeneratedCard: Codable, Equatable, Sendable {
     public var example: String
     public init(front: String, back: String, example: String = "") { self.front = front; self.back = back; self.example = example }
 }
+
+/// Next scheduled appearances, with the same rules as the desktop calendar.
+public enum StudyCalendar {
+    public static func forecast(cards: [Card], progress: [String: SchedulingState], controls: [String: CardControl], today: String) -> [String: [Card]] {
+        var result: [String: [Card]] = [:]
+        for card in cards {
+            guard let state = progress[card.id], state.lastReviewedAt != nil, controls[card.id]?.suspended != true else { continue }
+            var day = state.learningDue.map { Day.key(Date(timeIntervalSince1970: $0 / 1000)) } ?? state.due
+            day = max(day, today)
+            if let buried = controls[card.id]?.buriedUntil { day = max(day, buried) }
+            result[day, default: []].append(card)
+        }
+        return result
+    }
+}

@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Vibe Word · 架构总览</title>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&family=Noto+Sans+SC:wght@400;500;600&family=Noto+Serif+SC:wght@400&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --color-paper:   #f5f5f5;
+      --color-ink:     #2d3142;
+      --color-muted:   #4f5d75;
+      --color-accent:  #bf4520;
+      --font-sans:     'Geist', 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
+      --font-serif:    'Instrument Serif', 'Noto Serif SC', 'Songti SC', serif;
+      --font-mono:     'Geist Mono', ui-monospace, monospace;
+    }
+
+    body {
+      font-family: var(--font-sans);
+      background: var(--color-paper);
+      color: var(--color-ink);
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 3rem 2rem;
+    }
+
+    .frame { max-width: 1320px; width: 100%; }
+    /* The SVG holds its readable width (min-width == the viewBox width, so the
+       type ramp is never silently scaled down). This wrapper lets a narrow
+       screen scroll the diagram instead of the whole page. */
+    .diagram-container { width: 100%; overflow-x: auto; }
+
+    .eyebrow {
+      font-family: var(--font-mono);
+      font-size: 0.66rem;
+      font-weight: 500;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: var(--color-muted);
+      margin-bottom: 0.5rem;
+    }
+
+    h1 {
+      font-family: var(--font-serif);
+      font-size: clamp(1.5rem, 2.4vw + 0.75rem, 2rem);
+      font-weight: 400;
+      letter-spacing: -0.02em;
+      line-height: 1.15;
+      color: var(--color-ink);
+      margin-bottom: 0.75rem;
+    }
+
+    .subtitle {
+      font-family: var(--font-sans);
+      font-size: 0.875rem;
+      line-height: 1.6;
+      color: var(--color-muted);
+      max-width: 60rem;
+      margin-bottom: 2rem;
+    }
+
+    svg { width: 100%; min-width: 1280px; display: block; }
+    /* Paper has no scrollbar, so the local scroller would clip instead of
+       scroll. Let the diagram scale down to the sheet: smaller but whole
+       beats sharp but cut off. Must come after the svg rule above - a media
+       query adds no specificity, so a later plain rule would win. */
+    @media print {
+      .diagram-container { overflow-x: visible; }
+      svg { min-width: 0; }
+    }
+  </style>
+</head>
+<body>
+  <div class="frame">
+    <p class="eyebrow">Architecture · Local-First · 5 Clients</p>
+    <h1>Vibe Word · 架构总览</h1>
+    <p class="subtitle">无自建后端：一份 React SPA 运行于浏览器、Android WebView 与 Tauri 桌面端；一份 Swift 核心（VibeWordCore）支撑 iOS 与 Apple Watch，并经 Rust FFI 编入 macOS 桌面端。数据留在本地，Mac 与 iPhone 通过 iCloud Drive 固定文件夹同步 JSON 事件。</p>
+
+    <div class="diagram-container">
+      <svg viewBox="0 0 1280 504" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="vibe-word-architecture-title vibe-word-architecture-desc">
+        <title id="vibe-word-architecture-title">Vibe Word 架构总览</title>
+        <desc id="vibe-word-architecture-desc">架构图：一份 React SPA 运行于浏览器、Android WebView 与 Tauri 桌面端，一份 VibeWordCore Swift 核心支撑 iOS、Apple Watch 并经 Rust FFI 编入 macOS；存储分为 localStorage、SQLite 与 JSON 事件文件，Mac 与 iPhone 经 iCloud Drive 同步，各端调用 OpenAI 兼容 API 生成卡片。</desc>
+        <defs>
+          <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/></marker>
+          <marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#bf4520"/></marker>
+          <marker id="arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#2e5aa8"/></marker>
+        </defs>
+
+        <rect width="100%" height="100%" fill="#f5f5f5"/>
+
+        <!-- ══ Zones (drawn first) ══ -->
+        <rect x="40" y="40" width="636" height="216" rx="8"
+              fill="rgba(45,49,66,0.02)" stroke="rgba(45,49,66,0.10)" stroke-width="0.8"/>
+        <rect x="210" y="44" width="296" height="16" rx="2" fill="#f5f5f5"/>
+        <text x="358" y="56" fill="#5a6580" font-size="12" font-weight="500"
+              font-family="'Geist', 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif"
+              text-anchor="middle">WEB 客户端 · 同一份 React SPA 运行于三种宿主</text>
+
+        <rect x="708" y="40" width="532" height="216" rx="8"
+              fill="rgba(45,49,66,0.02)" stroke="rgba(45,49,66,0.10)" stroke-width="0.8"/>
+        <rect x="832" y="44" width="284" height="16" rx="2" fill="#f5f5f5"/>
+        <text x="974" y="56" fill="#5a6580" font-size="12" font-weight="500"
+              font-family="'Geist', 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif"
+              text-anchor="middle">APPLE 原生 · 共享 VibeWordCore（Swift）</text>
+
+        <!-- ══ Arrows (behind nodes) ══ -->
+        <!-- SPA → localStorage / SQLite (storage.ts dispatch) -->
+        <path d="M 156,240 V 336" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <path d="M 368,240 V 336" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <!-- SPA → OpenAI-compatible API (HTTPS, incl. Android native HTTP bridge) -->
+        <path d="M 540,240 V 336" fill="none" stroke="#2e5aa8" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+        <!-- SPA → VibeWordCore (macOS: storage.ts → cloud.rs → C FFI → Swift) -->
+        <path d="M 660,204 H 724" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <!-- VibeWordCore → OpenAI-compatible API (iOS GenerationService) -->
+        <path d="M 764,240 V 280 Q 764,288 756,288 H 608 Q 600,288 600,296 V 336"
+              fill="none" stroke="#2e5aa8" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+        <!-- VibeWordCore → JSON event store -->
+        <path d="M 824,240 V 336" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <!-- JSON event store ⇄ iCloud Drive (FolderSync) -->
+        <path d="M 924,360 H 1024" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <path d="M 1024,376 H 924" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <!-- iOS ⇄ Apple Watch (WatchConnectivity) -->
+        <path d="M 904,104 H 1044" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <path d="M 1044,120 H 904" fill="none" stroke="#4f5d75" stroke-width="1" stroke-dasharray="4,3" marker-end="url(#arrow)"/>
+
+        <!-- ══ Arrow labels (opaque masks, 8px gap to stroke) ══ -->
+        <rect x="164" y="282" width="72" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="200" y="292" fill="#5a6580" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">WEB · ANDROID</text>
+
+        <rect x="376" y="282" width="60" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="406" y="292" fill="#5a6580" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">WIN · LINUX</text>
+
+        <rect x="666" y="184" width="52" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="692" y="194" fill="#5a6580" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">MACOS FFI</text>
+
+        <rect x="832" y="282" width="60" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="862" y="292" fill="#5a6580" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">APPEND-ONLY</text>
+
+        <rect x="958" y="340" width="32" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="974" y="350" fill="#5a6580" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">WRITE</text>
+
+        <rect x="944" y="384" width="60" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="974" y="394" fill="#5a6580" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">MERGE · 15S</text>
+
+        <rect x="952" y="84" width="44" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="974" y="94" fill="#5a6580" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">SNAPSHOT</text>
+
+        <rect x="954" y="128" width="40" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="974" y="138" fill="#5a6580" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">REVIEWS</text>
+
+        <!-- ══ Editorial callout ══ -->
+        <text x="1224" y="300" fill="#2d3142" font-size="14" font-style="italic"
+              font-family="'Instrument Serif', 'Noto Serif SC', 'Songti SC', serif"
+              text-anchor="end">无后端：iCloud Drive 文件夹即同步协议</text>
+        <path d="M 1010,308 Q 950,336 910,336" fill="none" stroke="rgba(45,49,66,0.40)" stroke-width="1" stroke-dasharray="4,3"/>
+        <circle cx="906" cy="336" r="2" fill="#2d3142"/>
+
+        <!-- ══ Nodes: client shells ══ -->
+        <!-- 浏览器 -->
+        <rect x="56" y="80" width="180" height="64" rx="6" fill="#f5f5f5"/>
+        <rect x="56" y="80" width="180" height="64" rx="6" fill="rgba(79,93,117,0.10)" stroke="#5a6580" stroke-width="1"/>
+        <rect x="64" y="88" width="28" height="12" rx="2" fill="transparent" stroke="rgba(90,101,128,0.40)" stroke-width="0.8"/>
+        <text x="78" y="97" fill="#5a6580" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">WEB</text>
+        <text x="146" y="118" fill="#2d3142" font-size="12" font-weight="600"
+              font-family="'Geist', 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif" text-anchor="middle">浏览器</text>
+        <text x="146" y="134" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">Vite build · dist/</text>
+
+        <!-- Android WebView -->
+        <rect x="268" y="80" width="180" height="64" rx="6" fill="#f5f5f5"/>
+        <rect x="268" y="80" width="180" height="64" rx="6" fill="rgba(79,93,117,0.10)" stroke="#5a6580" stroke-width="1"/>
+        <rect x="276" y="88" width="44" height="12" rx="2" fill="transparent" stroke="rgba(90,101,128,0.40)" stroke-width="0.8"/>
+        <text x="298" y="97" fill="#5a6580" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">WEBVIEW</text>
+        <text x="358" y="118" fill="#2d3142" font-size="12" font-weight="600"
+              font-family="'Geist', 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif" text-anchor="middle">Android WebView</text>
+        <text x="358" y="134" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">MainActivity.java · JS bridge</text>
+
+        <!-- Tauri 桌面端 -->
+        <rect x="480" y="80" width="180" height="64" rx="6" fill="#f5f5f5"/>
+        <rect x="480" y="80" width="180" height="64" rx="6" fill="rgba(79,93,117,0.10)" stroke="#5a6580" stroke-width="1"/>
+        <rect x="488" y="88" width="32" height="12" rx="2" fill="transparent" stroke="rgba(90,101,128,0.40)" stroke-width="0.8"/>
+        <text x="504" y="97" fill="#5a6580" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">RUST</text>
+        <text x="570" y="118" fill="#2d3142" font-size="12" font-weight="600"
+              font-family="'Geist', 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif" text-anchor="middle">Tauri 桌面端</text>
+        <text x="570" y="134" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">cloud.rs FFI · db.rs SQLite</text>
+
+        <!-- iOS App -->
+        <rect x="724" y="80" width="180" height="64" rx="6" fill="#f5f5f5"/>
+        <rect x="724" y="80" width="180" height="64" rx="6" fill="rgba(79,93,117,0.10)" stroke="#5a6580" stroke-width="1"/>
+        <rect x="732" y="88" width="44" height="12" rx="2" fill="transparent" stroke="rgba(90,101,128,0.40)" stroke-width="0.8"/>
+        <text x="754" y="97" fill="#5a6580" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">SWIFTUI</text>
+        <text x="814" y="118" fill="#2d3142" font-size="12" font-weight="600"
+              font-family="'Geist', 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif" text-anchor="middle">iOS App</text>
+        <text x="814" y="134" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">SwiftUI · ios/VibeWord/App</text>
+
+        <!-- Apple Watch -->
+        <rect x="1044" y="80" width="180" height="64" rx="6" fill="#f5f5f5"/>
+        <rect x="1044" y="80" width="180" height="64" rx="6" fill="rgba(79,93,117,0.10)" stroke="#5a6580" stroke-width="1"/>
+        <rect x="1052" y="88" width="44" height="12" rx="2" fill="transparent" stroke="rgba(90,101,128,0.40)" stroke-width="0.8"/>
+        <text x="1074" y="97" fill="#5a6580" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">WATCHOS</text>
+        <text x="1134" y="118" fill="#2d3142" font-size="12" font-weight="600"
+              font-family="'Geist', 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif" text-anchor="middle">Apple Watch</text>
+        <text x="1134" y="134" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">WatchApp · Widgets</text>
+
+        <!-- ══ Nodes: shared cores (focal ×2) ══ -->
+        <!-- React SPA -->
+        <rect x="56" y="168" width="604" height="72" rx="6" fill="#f5f5f5"/>
+        <rect x="56" y="168" width="604" height="72" rx="6" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1"/>
+        <rect x="64" y="176" width="36" height="12" rx="2" fill="transparent" stroke="rgba(191,69,32,0.50)" stroke-width="0.8"/>
+        <text x="82" y="185" fill="#bf4520" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">REACT</text>
+        <text x="358" y="204" fill="#2d3142" font-size="12" font-weight="600"
+              font-family="'Geist', 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif" text-anchor="middle">React SPA</text>
+        <text x="358" y="220" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">src/ · React 18 · TypeScript · Tailwind</text>
+        <text x="358" y="234" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">storage.ts · fsrs.ts · llm.ts · generationQueue.ts</text>
+
+        <!-- VibeWordCore -->
+        <rect x="724" y="168" width="500" height="72" rx="6" fill="#f5f5f5"/>
+        <rect x="724" y="168" width="500" height="72" rx="6" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1"/>
+        <rect x="732" y="176" width="36" height="12" rx="2" fill="transparent" stroke="rgba(191,69,32,0.50)" stroke-width="0.8"/>
+        <text x="750" y="185" fill="#bf4520" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">SWIFT</text>
+        <text x="974" y="204" fill="#2d3142" font-size="12" font-weight="600"
+              font-family="'Geist', 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif" text-anchor="middle">VibeWordCore</text>
+        <text x="974" y="220" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">ios/VibeWord/Core · Swift Package (iOS 17 · watchOS 10)</text>
+        <text x="974" y="234" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">JSONEventStore · FSRSScheduler · GenerationService · AITasks</text>
+
+        <!-- ══ Nodes: tier 3 · storage + external ══ -->
+        <!-- localStorage + IndexedDB -->
+        <rect x="56" y="336" width="200" height="64" rx="6" fill="#f5f5f5"/>
+        <rect x="56" y="336" width="200" height="64" rx="6" fill="rgba(45,49,66,0.05)" stroke="#4f5d75" stroke-width="1"/>
+        <rect x="64" y="344" width="44" height="12" rx="2" fill="transparent" stroke="rgba(79,93,117,0.50)" stroke-width="0.8"/>
+        <text x="86" y="353" fill="#4f5d75" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">WEB API</text>
+        <text x="156" y="374" fill="#2d3142" font-size="12" font-weight="600"
+              font-family="'Geist', 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif" text-anchor="middle">localStorage + IndexedDB</text>
+        <text x="156" y="390" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">vibe-word:*:v1 · vibe-word-ai</text>
+
+        <!-- SQLite -->
+        <rect x="288" y="336" width="160" height="64" rx="6" fill="#f5f5f5"/>
+        <rect x="288" y="336" width="160" height="64" rx="6" fill="rgba(45,49,66,0.05)" stroke="#4f5d75" stroke-width="1"/>
+        <rect x="296" y="344" width="40" height="12" rx="2" fill="transparent" stroke="rgba(79,93,117,0.50)" stroke-width="0.8"/>
+        <text x="316" y="353" fill="#4f5d75" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">SQLITE</text>
+        <text x="368" y="374" fill="#2d3142" font-size="12" font-weight="600"
+              font-family="'Geist', 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif" text-anchor="middle">SQLite</text>
+        <text x="368" y="390" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">~/.vword/vword.db</text>
+
+        <!-- OpenAI 兼容 API -->
+        <rect x="480" y="336" width="180" height="64" rx="6" fill="#f5f5f5"/>
+        <rect x="480" y="336" width="180" height="64" rx="6" fill="rgba(45,49,66,0.03)" stroke="rgba(45,49,66,0.30)" stroke-width="1"/>
+        <rect x="488" y="344" width="28" height="12" rx="2" fill="transparent" stroke="rgba(45,49,66,0.30)" stroke-width="0.8"/>
+        <text x="502" y="353" fill="#5a6580" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">API</text>
+        <text x="570" y="374" fill="#2d3142" font-size="12" font-weight="600"
+              font-family="'Geist', 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif" text-anchor="middle">OpenAI 兼容 API</text>
+        <text x="570" y="390" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">chat/completions · images</text>
+
+        <!-- JSON 事件存储 -->
+        <rect x="724" y="336" width="200" height="64" rx="6" fill="#f5f5f5"/>
+        <rect x="724" y="336" width="200" height="64" rx="6" fill="rgba(45,49,66,0.05)" stroke="#4f5d75" stroke-width="1"/>
+        <rect x="732" y="344" width="40" height="12" rx="2" fill="transparent" stroke="rgba(79,93,117,0.50)" stroke-width="0.8"/>
+        <text x="752" y="353" fill="#4f5d75" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">EVENTS</text>
+        <text x="824" y="374" fill="#2d3142" font-size="12" font-weight="600"
+              font-family="'Geist', 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif" text-anchor="middle">JSON 事件存储</text>
+        <text x="824" y="390" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">events/*.json · SHA-256 · v2</text>
+
+        <!-- iCloud Drive -->
+        <rect x="1024" y="336" width="200" height="64" rx="6" fill="#f5f5f5"/>
+        <rect x="1024" y="336" width="200" height="64" rx="6" fill="rgba(45,49,66,0.03)" stroke="rgba(45,49,66,0.30)" stroke-width="1"/>
+        <rect x="1032" y="344" width="36" height="12" rx="2" fill="transparent" stroke="rgba(45,49,66,0.30)" stroke-width="0.8"/>
+        <text x="1050" y="353" fill="#5a6580" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">CLOUD</text>
+        <text x="1124" y="374" fill="#2d3142" font-size="12" font-weight="600"
+              font-family="'Geist', 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif" text-anchor="middle">iCloud Drive</text>
+        <text x="1124" y="390" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">VibeWordSync-v1/events/</text>
+
+        <!-- ══ Legend strip ══ -->
+        <line x1="40" y1="436" x2="1240" y2="436" stroke="rgba(45,49,66,0.10)" stroke-width="0.8"/>
+        <text x="40" y="452" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.18em">LEGEND</text>
+
+        <rect x="120" y="463" width="14" height="10" rx="2" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1"/>
+        <text x="142" y="472" fill="#4f5d75" font-size="12" font-weight="500"
+              font-family="'Geist', 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif">共享核心</text>
+
+        <rect x="240" y="463" width="14" height="10" rx="2" fill="rgba(79,93,117,0.10)" stroke="#5a6580" stroke-width="1"/>
+        <text x="262" y="472" fill="#4f5d75" font-size="12" font-weight="500"
+              font-family="'Geist', 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif">客户端宿主</text>
+
+        <rect x="380" y="463" width="14" height="10" rx="2" fill="rgba(45,49,66,0.05)" stroke="#4f5d75" stroke-width="1"/>
+        <text x="402" y="472" fill="#4f5d75" font-size="12" font-weight="500"
+              font-family="'Geist', 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif">本地存储</text>
+
+        <rect x="520" y="463" width="14" height="10" rx="2" fill="rgba(45,49,66,0.03)" stroke="rgba(45,49,66,0.30)" stroke-width="1"/>
+        <text x="542" y="472" fill="#4f5d75" font-size="12" font-weight="500"
+              font-family="'Geist', 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif">外部服务</text>
+
+        <line x1="680" y1="468" x2="708" y2="468" stroke="#2e5aa8" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+        <text x="716" y="472" fill="#4f5d75" font-size="12" font-weight="500"
+              font-family="'Geist', 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif">HTTPS 调用</text>
+
+        <line x1="860" y1="468" x2="888" y2="468" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+        <text x="896" y="472" fill="#4f5d75" font-size="12" font-weight="500"
+              font-family="'Geist', 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif">数据与控制流</text>
+
+        <line x1="1040" y1="468" x2="1068" y2="468" stroke="#4f5d75" stroke-width="1" stroke-dasharray="4,3" marker-end="url(#arrow)"/>
+        <text x="1076" y="472" fill="#4f5d75" font-size="12" font-weight="500"
+              font-family="'Geist', 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif">返回 / 异步</text>
+      </svg>
+    </div>
+  </div>
+</body>
+</html>

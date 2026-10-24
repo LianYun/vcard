@@ -2,6 +2,25 @@ import XCTest
 @testable import VibeWordCore
 
 final class TagTests: XCTestCase {
+    func testRenameAndRemovePreserveProgressAndScope() throws {
+        var card = Card(id: "tagged", front: "word", back: "answer"); card.tags = ["old", "other"]
+        var scope = SyncEvent(kind: .studyConfig, limit: 7); scope.studyScope = StudyScope(tags: ["old"])
+        let progress = SchedulingState(cardId: card.id)
+        let initial = [SyncEvent(kind: .add, card: card), SyncEvent(kind: .seed, progress: progress), scope]
+        let library = Library(events: initial)
+        let renamedEvents = library.tagEvents("old", renamedTo: "new")
+        let renamed = Library(events: initial + renamedEvents)
+        XCTAssertEqual(renamed.cards.first?.tags, ["new", "other"])
+        XCTAssertEqual(renamed.studyScope.tags, ["new"])
+        XCTAssertEqual(renamed.progress[card.id], progress)
+        XCTAssertEqual(renamed.newCardsPerDay, 7)
+        let removed = Library(events: initial + renamedEvents + renamed.tagEvents("new", renamedTo: nil))
+        XCTAssertEqual(removed.cards.first?.tags, ["other"])
+        XCTAssertEqual(removed.studyScope.tags, ["new"])
+        XCTAssertTrue(StudySelection.make(library: removed, scope: removed.studyScope).matching.isEmpty)
+        XCTAssertEqual(removed.progress[card.id], progress)
+    }
+
     func testLegacyCardsAndTaggedEventsRoundTrip() throws {
         let old = Data(#"{"id":"old","front":"word","back":"meaning"}"#.utf8)
         let legacy = try JSONDecoder().decode(Card.self, from: old)

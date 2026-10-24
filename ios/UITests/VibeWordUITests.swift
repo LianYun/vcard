@@ -2,6 +2,94 @@ import XCTest
 
 final class VibeWordUITests: XCTestCase {
     @MainActor
+    func testCalendarOverviewAndNavigation() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-local-preview", "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN", "-vibe-word.interface-language", "zh-Hans"]
+        app.launchEnvironment["VIBE_TEST_STORE"] = UUID().uuidString
+        app.launch()
+        let tab = app.tabBars.buttons["学习日历"]
+        XCTAssertTrue(tab.waitForExistence(timeout: 30)); tab.tap()
+        XCTAssertTrue(app.staticTexts["月度概览"].exists)
+        XCTAssertTrue(app.staticTexts["学习卡片"].exists)
+        XCTAssertTrue(app.staticTexts["评分次数"].exists)
+        app.buttons["下个月"].tap()
+        XCTAssertTrue(app.staticTexts["学习卡片"].exists)
+        app.buttons["上个月"].tap()
+        app.buttons["回到今天"].tap()
+        let overview = XCTAttachment(screenshot: app.screenshot())
+        overview.name = "Calendar overview"; overview.lifetime = .keepAlways; add(overview)
+        reveal(app.staticTexts["近 7 天评分分布"], in: app)
+        XCTAssertTrue(app.staticTexts["遗忘率"].exists)
+        XCTAssertTrue(app.staticTexts["共 0 次评分"].exists)
+        reveal(app.buttons["查看详情"], in: app)
+        let month = XCTAttachment(screenshot: app.screenshot())
+        month.name = "Calendar month and details"; month.lifetime = .keepAlways; add(month)
+        app.buttons["查看详情"].tap()
+        XCTAssertTrue(app.navigationBars.buttons.firstMatch.waitForExistence(timeout: 5))
+    }
+
+    @MainActor
+    func testMobileParityPages() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-local-preview", "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN", "-vibe-word.interface-language", "zh-Hans"]
+        app.launchEnvironment["VIBE_TEST_STORE"] = UUID().uuidString
+        app.launch()
+        XCTAssertTrue(app.tabBars.buttons["今日练习"].waitForExistence(timeout: 30))
+        XCTAssertEqual(app.tabBars.buttons.count, 3)
+        XCTAssertFalse(app.tabBars.buttons["添加"].exists)
+        XCTAssertFalse(app.tabBars.buttons["任务队列"].exists)
+        for title in ["学习日历", "卡片"] {
+            XCTAssertTrue(app.tabBars.buttons[title].exists)
+            app.tabBars.buttons[title].tap()
+        }
+        app.tabBars.buttons["学习日历"].tap()
+        XCTAssertTrue(app.buttons["下个月"].waitForExistence(timeout: 5))
+        app.buttons["下个月"].tap()
+        app.buttons["上个月"].tap()
+        app.buttons["回到今天"].tap()
+        XCTAssertTrue(app.staticTexts["月度概览"].exists)
+        XCTAssertTrue(app.staticTexts["学习卡片"].exists)
+        XCTAssertTrue(app.staticTexts["评分次数"].exists)
+        reveal(app.staticTexts["近 7 天评分分布"], in: app)
+        XCTAssertTrue(app.staticTexts["遗忘率"].exists)
+        XCTAssertTrue(app.staticTexts["共 0 次评分"].exists)
+        let calendar = XCTAttachment(screenshot: app.screenshot()); calendar.name = "Learning calendar"; calendar.lifetime = .keepAlways; add(calendar)
+        reveal(app.buttons["查看详情"], in: app)
+        let calendarDetails = XCTAttachment(screenshot: app.screenshot()); calendarDetails.name = "Calendar day details"; calendarDetails.lifetime = .keepAlways; add(calendarDetails)
+        XCTAssertTrue(app.buttons["查看详情"].exists)
+        app.buttons["查看详情"].tap()
+        XCTAssertTrue(app.navigationBars.buttons.firstMatch.waitForExistence(timeout: 5))
+        app.tabBars.buttons["卡片"].tap()
+        app.buttons["cards.add"].tap()
+        XCTAssertTrue(app.textFields["add.front"].exists || app.textViews["add.front"].exists)
+        XCTAssertFalse(app.buttons["创建卡片"].exists)
+        XCTAssertFalse(app.buttons["add.generate"].isEnabled)
+        app.buttons["关闭"].tap()
+        app.tabBars.buttons["今日练习"].tap()
+        app.buttons["open.settings"].tap()
+        XCTAssertTrue(app.buttons["settings.appearance"].waitForExistence(timeout: 5))
+        app.buttons["settings.appearance"].tap()
+        app.buttons["深色"].tap()
+        XCTAssertFalse(app.buttons["settings.save"].exists)
+        app.buttons["settings.appearance"].tap()
+        app.buttons["跟随系统"].tap()
+        XCTAssertTrue(app.buttons["interfaceLanguage"].exists)
+        XCTAssertTrue(app.steppers["settings.limit"].exists)
+        app.buttons["settings.scheduler"].tap()
+        XCTAssertTrue(app.staticTexts["FSRS-6"].waitForExistence(timeout: 5))
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        reveal(app.switches["settings.icloud"], in: app)
+        let model = app.descendants(matching: .any)["settings.textModel"].firstMatch
+        reveal(model, in: app)
+        model.tap()
+        XCTAssertTrue(app.staticTexts["API 地址"].exists)
+        XCTAssertEqual(app.secureTextFields.count, 0)
+        let settings = XCTAttachment(screenshot: app.screenshot()); settings.name = "Sync settings"; settings.lifetime = .keepAlways; add(settings)
+    }
+
+    @MainActor
     func testDeckCreationMoveAndStudyReturn() throws {
         continueAfterFailure = false
         let app = XCUIApplication()
@@ -39,9 +127,10 @@ final class VibeWordUITests: XCTestCase {
         app.launchEnvironment["VIBE_TEST_STORE"] = UUID().uuidString
         app.launchEnvironment["VIBE_TEST_AI_TASKS"] = #"{"version":1,"tasks":[{"id":"fixture-task","kind":"word","word":"queue-word","requirements":"Review fixture","status":"review","enqueuedAt":1,"drafts":[{"id":"one","direction":"enToCn","card":{"id":"custom:ai:one","front":"queue-word","back":"Draft answer","noteId":"pair"},"status":"ready","revision":0},{"id":"two","direction":"cnToEn","card":{"id":"custom:ai:two","front":"Reverse question","back":"queue-word","noteId":"pair"},"status":"ready","revision":0}]}]}"#
         app.launch()
-        let queue = app.tabBars.buttons["任务队列"]
-        XCTAssertTrue(queue.waitForExistence(timeout: 20)); queue.tap()
-        app.staticTexts["ai.draft.one"].tap()
+        let cards = app.tabBars.buttons["卡片"]
+        XCTAssertTrue(cards.waitForExistence(timeout: 20)); cards.tap()
+        app.buttons["cards.tasks"].tap()
+        app.buttons["ai.task.fixture-task"].tap()
         let confirm = app.buttons["ai.confirm"]
         reveal(confirm, in: app)
         XCTAssertTrue(confirm.isHittable)
@@ -49,13 +138,18 @@ final class VibeWordUITests: XCTestCase {
         confirm.tap()
         XCTAssertTrue(app.staticTexts["Reverse question"].waitForExistence(timeout: 10))
         app.terminate(); app.launch()
-        XCTAssertTrue(app.tabBars.buttons["任务队列"].waitForExistence(timeout: 20)); app.tabBars.buttons["任务队列"].tap()
-        XCTAssertTrue(app.staticTexts["ai.draft.two"].waitForExistence(timeout: 10))
-        XCTAssertFalse(app.staticTexts["ai.draft.one"].exists)
-        app.staticTexts["ai.draft.two"].tap()
+        XCTAssertTrue(cards.waitForExistence(timeout: 20)); cards.tap()
+        app.buttons["cards.add"].tap()
+        app.buttons["add.tasks.top"].tap()
+        app.buttons["ai.task.fixture-task"].tap()
+        XCTAssertTrue(app.staticTexts["Reverse question"].waitForExistence(timeout: 10))
+        app.buttons["ai.more"].tap()
         let discard = app.buttons["丢弃草稿"]
         reveal(discard, in: app); discard.tap()
         XCTAssertFalse(app.buttons["ai.confirm"].waitForExistence(timeout: 2))
+        XCTAssertTrue(app.staticTexts["审核完成"].exists)
+        app.buttons["查看已入库卡片"].tap()
+        XCTAssertTrue(app.staticTexts["Draft answer"].waitForExistence(timeout: 5))
     }
 
     @MainActor
@@ -116,6 +210,43 @@ final class VibeWordUITests: XCTestCase {
         reveal(restoredWork, in: app)
         XCTAssertEqual(restoredWork.value as? String, "1")
         XCTAssertEqual(app.switches["tags.option.untagged"].value as? String, "0")
+    }
+
+    @MainActor
+    func testReviewHomeStudyModes() throws {
+        let app = launchRedesign()
+        app.buttons["review.quickLearning"].tap()
+        XCTAssertTrue(app.buttons["quick.start"].waitForExistence(timeout: 5))
+        app.buttons["quick.start"].tap()
+        let quickCard = app.descendants(matching: .any)["quick.card"].firstMatch
+        XCTAssertTrue(quickCard.waitForExistence(timeout: 5))
+        let front = quickCard.value as? String
+        quickCard.tap()
+        XCTAssertNotEqual(quickCard.value as? String, front)
+        app.buttons["返回复习"].tap()
+        app.buttons["review.forgotten"].tap()
+        XCTAssertTrue(app.buttons["quick.start"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["quick.start"].isEnabled)
+        app.buttons["返回复习"].tap()
+        app.buttons["review.deckStudy"].tap()
+        app.buttons.containing(.staticText, identifier: "默认牌组").firstMatch.tap()
+        XCTAssertTrue(app.buttons["decks.start"].waitForExistence(timeout: 5))
+        app.buttons["decks.start"].tap()
+        let card = app.descendants(matching: .any)["study.card"].firstMatch
+        XCTAssertTrue(card.waitForExistence(timeout: 5))
+        card.tap()
+        app.buttons["study.grade.1"].tap()
+        app.buttons["study.exit"].tap()
+        app.buttons["关闭"].tap()
+        app.buttons["review.forgotten"].tap()
+        XCTAssertTrue(app.buttons["quick.start"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["quick.start"].isEnabled)
+        app.buttons["quick.start"].tap()
+        XCTAssertTrue(quickCard.waitForExistence(timeout: 5))
+        XCTAssertEqual(app.staticTexts["quick.position"].label, "1 / 1")
+        capture(app, "Forgotten-card-practice")
+        app.buttons["返回复习"].tap()
+        capture(app, "Review-study-modes")
     }
 
     @MainActor
@@ -402,12 +533,12 @@ extension VibeWordUITests {
     private func launchRedesign(language: String = "zh-Hans") -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication()
-        app.launchArguments = ["-local-preview", "-AppleLanguages", "(\(language))", "-AppleLocale", language == "en" ? "en_US" : "zh_CN"]
+        app.launchArguments = ["-local-preview", "-AppleLanguages", "(\(language))", "-AppleLocale", language == "en" ? "en_US" : "zh_CN", "-vibe-word.interface-language", language]
         app.launchEnvironment["VIBE_TEST_STORE"] = UUID().uuidString
         app.launchEnvironment["VIBE_TEST_CARDS"] = #"[{"id":"a","front":"alpha","back":"Definition of alpha","createdAt":1791100000},{"id":"b","front":"beta","back":"Definition of beta","createdAt":1791090000}]"#
         app.launch()
         XCTAssertTrue(app.buttons["cards.startStudy"].waitForExistence(timeout: 20))
-        if !app.tabBars.buttons[language == "en" ? "Reviews" : "复习"].exists {
+        if !app.tabBars.buttons[language == "en" ? "Today" : "今日练习"].exists {
             app.buttons["open.settings"].tap()
             app.buttons["interfaceLanguage"].tap()
             app.buttons[language == "en" ? "English" : "简体中文"].tap()
@@ -457,5 +588,115 @@ extension VibeWordUITests {
         XCTAssertTrue(app.buttons["study.grade.1"].isHittable)
         XCTAssertGreaterThan(app.scrollViews["study.content"].frame.height, app.frame.height * 0.25, "Large controls must leave enough space to read the answer")
         capture(app, "08 Accessible answer")
+    }
+}
+
+extension VibeWordUITests {
+    @MainActor
+    func testCardsWorkspaceNavigationAndTags() throws {
+        let app = XCUIApplication()
+        continueAfterFailure = false
+        app.launchArguments = ["-local-preview", "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN", "-vibe-word.interface-language", "zh-Hans"]
+        app.launchEnvironment["VIBE_TEST_STORE"] = UUID().uuidString
+        app.launchEnvironment["VIBE_TEST_CARDS"] = #"[{"id":"a","front":"serendipity","back":"A fortunate discovery","tags":["daily"]},{"id":"b","front":"break the ice","back":"Start a conversation","tags":["daily"]}]"#
+        app.launchEnvironment["VIBE_TEST_AI_TASKS"] = #"{"version":1,"tasks":[{"id":"failed-task","kind":"word","word":"resilience","requirements":"","status":"failed","enqueuedAt":1,"error":"Connection interrupted","drafts":[]}]}"#
+        app.launch()
+        XCTAssertTrue(app.tabBars.buttons["卡片"].waitForExistence(timeout: 30))
+        app.tabBars.buttons["卡片"].tap()
+        XCTAssertEqual(app.tabBars.buttons.count, 3)
+        XCTAssertTrue(app.buttons["cards.tasks"].exists)
+        XCTAssertTrue(app.buttons["library.card.a"].exists)
+        capture(app, "Cards workspace")
+        app.buttons["cards.add"].tap()
+        let input = app.textViews["add.front"].exists ? app.textViews["add.front"] : app.textFields["add.front"]
+        XCTAssertTrue(input.waitForExistence(timeout: 5)); input.tap(); input.typeText("keep this phrase")
+        app.buttons["完成输入"].tap()
+        capture(app, "AI add")
+        app.buttons["add.tasks.top"].tap()
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        XCTAssertEqual(input.value as? String, "keep this phrase")
+        app.buttons["关闭"].tap()
+        app.segmentedControls["cards.browseMode"].buttons["标签"].tap()
+        app.buttons.containing(NSPredicate(format: "label CONTAINS 'daily'")).firstMatch.tap()
+        app.buttons["重命名标签"].tap()
+        let name = app.alerts.textFields.firstMatch
+        name.tap(); name.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 5) + "travel")
+        app.alerts.buttons["保存"].tap()
+        XCTAssertTrue(app.staticTexts["travel"].firstMatch.waitForExistence(timeout: 5))
+        app.buttons["返回标签"].tap()
+        XCTAssertTrue(app.buttons.containing(NSPredicate(format: "label CONTAINS 'travel'")).firstMatch.exists)
+        app.buttons["cards.tasks"].tap()
+        app.buttons["tasks.filter.attention"].tap()
+        app.buttons["ai.task.failed-task"].tap()
+        XCTAssertTrue(app.staticTexts["Connection interrupted"].exists)
+        app.buttons["删除任务"].tap()
+        app.buttons.matching(identifier: "删除任务").element(boundBy: app.buttons.matching(identifier: "删除任务").count - 1).tap()
+        XCTAssertTrue(app.staticTexts["此状态下暂无任务"].waitForExistence(timeout: 5))
+        capture(app, "Task queue after removal")
+    }
+
+    @MainActor
+    func testCardsWorkspaceAccessibleReview() throws {
+        let app = XCUIApplication()
+        continueAfterFailure = false
+        app.launchArguments = ["-local-preview", "-AppleLanguages", "(en)", "-AppleLocale", "en_US", "-vibe-word.interface-language", "en", "-vibe-word.interface-appearance", "dark", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+        app.launchEnvironment["VIBE_TEST_STORE"] = UUID().uuidString
+        app.launchEnvironment["VIBE_TEST_AI_TASKS"] = #"{"version":1,"tasks":[{"id":"accessible-task","kind":"word","word":"serendipity","requirements":"","status":"review","enqueuedAt":1,"drafts":[{"id":"accessible-draft","direction":"enToCn","card":{"id":"custom:ai:accessible","front":"serendipity","back":"A fortunate discovery. A long explanation should scroll independently of the review controls."},"status":"ready","revision":0}]}]}"#
+        app.launch()
+        XCTAssertTrue(app.tabBars.buttons["Cards"].waitForExistence(timeout: 30))
+        app.tabBars.buttons["Cards"].tap()
+        capture(app, "Cards large type dark")
+        app.buttons["cards.tasks"].tap()
+        capture(app, "Queue large type dark")
+        app.buttons["ai.task.accessible-task"].tap()
+        let confirm = app.buttons["ai.confirm"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        XCTAssertTrue(confirm.isHittable)
+        XCTAssertGreaterThan(confirm.frame.height, 43)
+        XCTAssertLessThanOrEqual(confirm.frame.maxX, app.frame.maxX)
+        let answer = app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "A fortunate discovery.")).firstMatch
+        for _ in 0..<16 {
+            if answer.exists && answer.isHittable { break }
+            // Start inside the reading area, above the sticky review actions.
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.42))
+                .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.18)))
+        }
+        capture(app, "Review scroll verification")
+        XCTAssertTrue(answer.isHittable)
+        XCTAssertLessThan(answer.frame.minY, confirm.frame.minY)
+        capture(app, "Review large type dark")
+        confirm.tap()
+        XCTAssertTrue(app.staticTexts["Review complete"].waitForExistence(timeout: 5))
+    }
+}
+
+extension VibeWordUITests {
+    @MainActor
+    func testCardsBatchMoveAndExport() throws {
+        let app = launchRedesign()
+        app.tabBars.buttons["卡片"].tap()
+        app.buttons["卡片工具"].tap()
+        app.buttons["选择卡片"].tap()
+        app.buttons["library.card.a"].tap()
+        app.buttons["移动卡片"].tap()
+        app.buttons["新建牌组"].tap()
+        app.textFields["名称"].tap(); app.textFields["名称"].typeText("Travel")
+        app.buttons["保存"].tap()
+        app.buttons["确认移动"].tap()
+        XCTAssertTrue(app.buttons["cards.add"].waitForExistence(timeout: 5))
+        app.segmentedControls["cards.browseMode"].buttons["牌组"].tap()
+        app.buttons.containing(NSPredicate(format: "label CONTAINS 'Travel'")).firstMatch.tap()
+        reveal(app.buttons["library.card.a"], in: app)
+        XCTAssertTrue(app.buttons["library.card.a"].exists)
+        XCTAssertFalse(app.buttons["library.card.b"].exists)
+        app.buttons["卡片工具"].tap()
+        app.buttons["导出当前列表"].tap()
+        app.buttons["JSON"].tap()
+        let save = app.buttons["DOCPicker.actionButton"]
+        XCTAssertTrue(save.waitForExistence(timeout: 10))
+        capture(app, "Export selected deck")
+        save.tap()
+        XCTAssertTrue(app.buttons["cards.add"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.alerts["操作未完成"].exists)
     }
 }

@@ -1,5 +1,7 @@
 // Only the packaged Android app supplies this interface. Desktop/browser keep
 // using their existing implementations.
+import { invoke } from '@tauri-apps/api/core'
+
 interface AndroidBridge {
   speak(text: string, language: string): void
   stopSpeech(): void
@@ -35,6 +37,7 @@ if (android) {
 
 // Native HTTP avoids WebView CORS restrictions for user-configured AI providers.
 export function apiFetch(url: string, options: RequestInit): Promise<Response> {
+  if (typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window) return tauriFetch(url, options)
   if (!android) return fetch(url, options)
   return new Promise((resolve, reject) => {
     if (options.signal?.aborted) { reject(new DOMException('已取消', 'AbortError')); return }
@@ -62,4 +65,28 @@ export function apiFetch(url: string, options: RequestInit): Promise<Response> {
       pending.delete(id); cleanup(); reject(error)
     }
   })
+}
+
+async function tauriFetch(url: string, options: RequestInit): Promise<Response> {
+  options.signal?.throwIfAborted()
+  const id = crypto.randomUUID()
+  await invoke('prepare_model_request', { id })
+  const cancel = () => { void invoke('cancel_model_request', { id }).catch(() => {}) }
+  options.signal?.addEventListener('abort', cancel, { once: true })
+  try {
+    options.signal?.throwIfAborted()
+    const headers: Record<string, string> = {}
+    new Headers(options.headers).forEach((value, key) => { headers[key] = value })
+    const response = await invoke<{ status: number; body: string }>('model_request', {
+      id, url, headers, body: String(options.body ?? ''),
+    })
+    options.signal?.throwIfAborted()
+    return new Response([204, 205, 304].includes(response.status) ? null : response.body, { status: response.status })
+  } catch (error) {
+    options.signal?.throwIfAborted()
+    throw error instanceof Error ? error : new Error(String(error))
+  } finally {
+    options.signal?.removeEventListener('abort', cancel)
+    cancel()
+  }
 }

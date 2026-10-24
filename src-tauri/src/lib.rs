@@ -5,6 +5,7 @@ use std::sync::atomic::Ordering;
 mod db;
 mod cloud;
 mod anki;
+mod http;
 
 #[cfg(not(target_os = "macos"))]
 use db::DbState;
@@ -13,13 +14,13 @@ use std::sync::Mutex;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let builder = tauri::Builder::default();
+    let builder = tauri::Builder::default().manage(http::HttpState::default());
     #[cfg(target_os = "macos")]
-    let builder = builder.invoke_handler(tauri::generate_handler![cloud::native_cloud_storage, cloud::cloud_storage, cloud::set_settings_dirty, cloud::finish_exit, anki::inspect_anki, anki::cancel_anki]);
+    let builder = builder.invoke_handler(tauri::generate_handler![http::prepare_model_request, http::model_request, http::cancel_model_request, cloud::native_cloud_storage, cloud::cloud_storage, cloud::set_settings_dirty, cloud::finish_exit, anki::inspect_anki, anki::cancel_anki]);
     #[cfg(not(target_os = "macos"))]
     let builder = builder.manage(DbState(Mutex::new(db::init_db())))
         .invoke_handler(tauri::generate_handler![
-            cloud::native_cloud_storage, cloud::cloud_storage, cloud::set_settings_dirty, cloud::finish_exit,
+            http::prepare_model_request, http::model_request, http::cancel_model_request, cloud::native_cloud_storage, cloud::cloud_storage, cloud::set_settings_dirty, cloud::finish_exit,
             db::confirm_ai_draft, db::get_cards, db::get_card, db::save_card, db::update_card, db::replace_regenerated_card, db::delete_card,
             db::get_progress, db::save_progress, db::delete_progress,
             db::get_setting, db::set_setting, db::get_all_settings,

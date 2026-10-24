@@ -11,6 +11,12 @@ import { loadDecks, loadImportImage } from '../lib/storage'
 import { localizedMessage, t } from '../lib/i18n'
 
 export const TASK_LABELS = { queued: '排队中', running: '生成中', paused: '已暂停', review: '待审核', done: '已结束', failed: '失败', cancelled: '已取消' }
+function preferredFilter(tasks: GenerationTask[]) {
+  if (tasks.some(task => ['queued', 'running'].includes(task.status))) return 'active'
+  if (tasks.some(task => task.drafts.some(draft => draft.status === 'ready'))) return 'review'
+  if (tasks.some(task => ['failed', 'paused'].includes(task.status))) return 'attention'
+  return 'finished'
+}
 function SourceImage({ id }: { id: string }) {
   const [src, setSrc] = useState(''), [error, setError] = useState('')
   useEffect(() => { let alive = true; loadImportImage(id).then(s => { if (alive) setSrc(s) }).catch(e => { if (alive) setError(String(e)) }); return () => { alive = false } }, [id])
@@ -18,7 +24,8 @@ function SourceImage({ id }: { id: string }) {
 }
 export function TaskQueuePage({ onChanged }: { onChanged: () => void }) {
   const { tasks } = useGenerationQueue()
-  const [filter, setFilter] = useState('review')
+  const [selectedFilter, setFilter] = useState<string | null>(null)
+  const filter = selectedFilter ?? preferredFilter(tasks)
   const [search, setSearch] = useState('')
   const [selectedTask, setSelectedTask] = useState<string | null>(null)
   const [selectedDraft, setSelectedDraft] = useState<string | null>(null)
@@ -35,10 +42,18 @@ export function TaskQueuePage({ onChanged }: { onChanged: () => void }) {
   }, [deleteTarget])
   function requestDelete(item: GenerationTask) { setError(''); setDeleteTarget(item) }
   const [guidance, setGuidance] = useState('')
+  const [showRegenerate, setShowRegenerate] = useState(false)
   const openEditor = useCardEditor()
   const [decks, setDecks] = useState<Deck[]>([])
   useEffect(() => { const refresh = () => { void loadDecks().then(setDecks).catch(e => setError(String(e))) }; refresh(); window.addEventListener('vibe-library-changed', refresh); return () => window.removeEventListener('vibe-library-changed', refresh) }, [])
-  useEffect(() => { void generationQueue.initialize().catch(e => setError(String(e))) }, [])
+  useEffect(() => {
+    let alive = true
+    void generationQueue.initialize().then(() => {
+      // Choose once per visit after loading, without overriding a manual selection.
+      if (alive) setFilter(current => current ?? preferredFilter(generationQueue.getSnapshot()))
+    }).catch(e => { if (alive) setError(String(e)) })
+    return () => { alive = false }
+  }, [])
   const visible = tasks.filter(task => {
     // Keep the task just completed on screen until the user chooses another task/filter.
     const matchesStatus = filter === 'review' ? task.drafts.some(d => d.status === 'ready') || (task.id === selectedTask && task.status === 'done' && task.drafts.length > 0) : filter === 'active' ? ['queued', 'running'].includes(task.status) : filter === 'attention' ? ['failed', 'paused'].includes(task.status) : ['done', 'cancelled'].includes(task.status)
@@ -54,6 +69,7 @@ export function TaskQueuePage({ onChanged }: { onChanged: () => void }) {
   useEffect(() => {
     detailBody.current?.scrollTo({ top: 0 })
     setGuidance('')
+    setShowRegenerate(false)
   }, [task?.id, draft?.id])
 
   async function action(work: () => Promise<unknown>, advance = false) {
@@ -108,7 +124,7 @@ export function TaskQueuePage({ onChanged }: { onChanged: () => void }) {
       <aside className="app-surface task-list" aria-label={t('任务列表')}>
         <header className="task-list-header">
           <div className="task-list-title"><div><h2>{t('任务列表')}</h2><span>{t('{0} 个任务', visible.length)}</span></div><button className="btn-secondary" disabled={busy} onClick={() => void action(() => generationQueue.clearFinished())}>{t('清理已结束记录')}</button></div>
-          <div className="task-filters" role="group" aria-label={t('筛选任务')}>{[['review', '待审核'], ['active', '进行中'], ['attention', '需处理'], ['finished', '已结束']].map(([key, label]) => <button key={key} disabled={busy} className={filter === key ? 'btn-primary' : 'btn-secondary'} aria-pressed={filter === key} onClick={() => { setFilter(key); setSelectedTask(null); setSelectedDraft(null); setMobileDetail(false); setError('') }}>{t(label)}</button>)}</div>
+          <div className="task-filters" role="group" aria-label={t('筛选任务')}>{[['active', '进行中'], ['review', '待审核'], ['attention', '需处理'], ['finished', '已结束']].map(([key, label]) => <button key={key} disabled={busy} className={filter === key ? 'btn-primary' : 'btn-secondary'} aria-pressed={filter === key} onClick={() => { setFilter(key); setSelectedTask(null); setSelectedDraft(null); setMobileDetail(false); setError('') }}>{t(label)}</button>)}</div>
           <input type="search" className="app-field" aria-label={t('搜索任务')} placeholder={t('搜索单词或任务…')} value={search} disabled={busy} onChange={e => { setSearch(e.target.value); setSelectedTask(null); setSelectedDraft(null); setMobileDetail(false); setError('') }} />
         </header>
         <div className="task-list-scroll" tabIndex={0} aria-label={t('任务列表')}>
@@ -129,7 +145,7 @@ export function TaskQueuePage({ onChanged }: { onChanged: () => void }) {
             <button className="btn-secondary task-back" onClick={() => setMobileDetail(false)}>{t('‹ 返回')}</button>
             <p className="task-detail-eyebrow">{t(task.kind === 'replacement' ? '审核新版本' : '审核卡片')}</p>
             <div className="task-detail-title"><h2 title={task.word}>{task.word}</h2>{drafts.length > 0 && <span className="task-review-count" role="status">{t(reviewComplete ? '审核完成' : '{0} 张待审核', pendingCount)}</span>}</div>
-            <p className="section-copy">{t(task.kind === 'document' ? '导入文件' : task.kind === 'replacement' ? '重新生成卡片' : 'AI 生成')} · {task.model ? `${task.model} · ` : ''}{t(TASK_LABELS[task.status])}</p>
+            <p className="section-copy task-detail-meta">{t(task.kind === 'document' ? '导入文件' : task.kind === 'replacement' ? '重新生成卡片' : 'AI 生成')} · {task.model ? `${task.model} · ` : ''}{t(TASK_LABELS[task.status])}{draft && <> · {t('牌组')} · {deckPath(draft.card.deckId ?? 'default', decks)}{draft.card.tags?.length ? <> · {t('标签')} · {draft.card.tags.join(', ')}</> : null}</>}</p>
             {hasDirectionTabs ? <div className="task-direction-tabs" role="tablist" aria-label={t('卡片方向')}>
               {drafts.map((item, i) => <button key={item.id} ref={el => { directionTabs.current[i] = el }} id={`${panelId}-tab-${i}`} type="button" role="tab" disabled={busy} className="task-direction-tab" aria-selected={draft?.id === item.id} aria-controls={panelId} tabIndex={draft?.id === item.id ? 0 : -1} onClick={() => chooseDraft(item.id)} onKeyDown={event => {
                 if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
@@ -161,17 +177,21 @@ export function TaskQueuePage({ onChanged }: { onChanged: () => void }) {
               {draft.direction !== 'replacement' && <p className="task-direction-hint">{t(draft.direction === 'enToCn' ? '看英文，回忆中文含义' : '看中文，回忆英文表达')}</p>}
               {task.kind === 'replacement' && task.expected && <details><summary>{t('查看原卡片')}</summary><Markdown content={task.expected.front} /><Markdown content={task.expected.back} /></details>}
               <div className="task-card-preview">{(['front', 'back', 'example'] as const).map((side, i) => draft.card[side] && <section className="task-face" key={side}><h3>{t(['题面', '答案', '例句'][i])}{i < 2 && <span>{t(i === 0 ? '学习时先展示' : '回忆后揭晓')}</span>}</h3><Markdown content={draft.card[side]!} /></section>)}</div>
-              <p className="section-copy">{t('牌组')} · {deckPath(draft.card.deckId ?? 'default', decks)} · {t('标签')} · {(draft.card.tags ?? []).join(', ')}</p>
               {draft.source && <details><summary>{t('原文出处')} · {draft.source.label}</summary>{draft.source.imageId && <SourceImage id={draft.source.imageId} />}<blockquote>{draft.quote}</blockquote><p className="whitespace-pre-wrap">{draft.source.text}</p></details>}
               {draft.status === 'ready' && <>
                 {!decks.some(d => d.id === (draft.card.deckId ?? 'default')) && <p role="alert">{t('牌组不存在，请重新选择')}</p>}
-                <details><summary>{t('重新生成草稿')}</summary><label>{t('生成要求')}<textarea className="app-field" rows={3} value={guidance} onChange={e => setGuidance(e.target.value)} /></label><button className="btn-secondary" disabled={busy} onClick={() => void action(async () => { await generationQueue.enqueueDraft(task.id, draft.id, guidance); setGuidance('') })}>{t('提交重新生成任务')}</button></details>
+
               </>}
             </>}
           </div>
-          {draft && <footer className="task-review-footer">
-              {draft.status === 'ready' && <div className="task-actions"><button className="btn-secondary" disabled={busy} onClick={() => openEditor({ kind: 'draft', taskId: task.id, draftId: draft.id })}>{t('编辑草稿')}</button><button className="btn-danger" disabled={busy} onClick={() => void action(() => generationQueue.discard(task.id, draft.id), true)}>{t('丢弃草稿')}</button><button className="btn-primary" disabled={busy || !decks.some(d => d.id === (draft.card.deckId ?? 'default'))} onClick={() => void action(() => generationQueue.confirm(task.id, draft.id), true)}>{t(busy ? '正在保存…' : task.kind === 'replacement' ? '确认替换' : '入库当前卡')}</button></div>}
-              <div className="task-review-scope"><p>{t('当前：{0}', draftLabel(draft))} · {draftStatus(draft)}</p><p className="section-copy">{t(reviewComplete ? '本任务审核完成，可切换查看已处理卡片。' : draft.status !== 'ready' ? '当前卡片已处理，请选择待审核卡片继续。' : task.kind === 'replacement' ? '确认后替换原卡，学习进度保留。' : '仅处理当前卡片，入库后继续下一张待审核卡。')}</p></div>
+          {draft?.status === 'ready' && <footer className="task-review-footer">
+              {showRegenerate && <div className="task-regenerate-panel" id={`${panelId}-regenerate`}>
+                <label htmlFor={`${panelId}-guidance`}>{t('生成要求')}</label>
+                <textarea id={`${panelId}-guidance`} className="app-field" rows={3} value={guidance} onChange={e => setGuidance(e.target.value)} />
+                <button className="btn-secondary" disabled={busy} onClick={() => void action(async () => { await generationQueue.enqueueDraft(task.id, draft.id, guidance); setGuidance(''); setShowRegenerate(false) })}>{t('提交重新生成任务')}</button>
+              </div>}
+              {draft.status === 'ready' && <div className="task-actions"><button className="btn-secondary" disabled={busy} aria-expanded={showRegenerate} aria-controls={`${panelId}-regenerate`} onClick={() => setShowRegenerate(value => !value)}>{t('重新生成草稿')}</button><button className="btn-secondary" disabled={busy} onClick={() => openEditor({ kind: 'draft', taskId: task.id, draftId: draft.id })}>{t('编辑草稿')}</button><button className="btn-danger" disabled={busy} onClick={() => void action(() => generationQueue.discard(task.id, draft.id), true)}>{t('丢弃草稿')}</button><button className="btn-primary" disabled={busy || !decks.some(d => d.id === (draft.card.deckId ?? 'default'))} onClick={() => void action(() => generationQueue.confirm(task.id, draft.id), true)}>{t(busy ? '正在保存…' : task.kind === 'replacement' ? '确认替换' : '入库当前卡')}</button></div>}
+
           </footer>}
         </> : <p className="section-copy task-empty">{t('选择任务查看详情')}</p>}
       </article>

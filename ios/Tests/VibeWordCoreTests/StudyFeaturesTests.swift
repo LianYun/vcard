@@ -4,6 +4,23 @@ import XCTest
 final class StudyFeaturesTests: XCTestCase {
     let day = "2026-10-04"
     var now: Double { Day.calendar.date(from: DateComponents(year: 2026, month: 10, day: 4, hour: 12))!.timeIntervalSince1970 * 1000 }
+    func testCalendarForecastMatchesDesktopRules() {
+        let cards = ["overdue", "buried", "learning", "suspended", "new"].map { Card(id: $0, front: $0, back: "answer") }
+        var progress: [String: SchedulingState] = [:]
+        for card in cards {
+            var state = SchedulingState(cardId: card.id, due: "2026-10-01")
+            if card.id != "new" { state.lastReviewedAt = now }
+            if card.id == "learning" { state.learningDue = now + 86_400_000 }
+            progress[card.id] = state
+        }
+        let forecast = StudyCalendar.forecast(cards: cards, progress: progress,
+            controls: ["buried": CardControl(buriedUntil: "2026-10-06"), "suspended": CardControl(suspended: true)], today: day)
+        XCTAssertEqual(forecast[day]?.map(\.id), ["overdue"])
+        XCTAssertEqual(forecast["2026-10-05"]?.map(\.id), ["learning"])
+        XCTAssertEqual(forecast["2026-10-06"]?.map(\.id), ["buried"])
+        XCTAssertEqual(forecast.values.flatMap { $0 }.count, 3)
+    }
+
     func testStudyEngineMatchesTypeScriptFixtures() throws {
         struct Fixture: Decodable { var previous: SchedulingState; var quality: Int; var now: Double; var next: SchedulingState }
         let url = try XCTUnwrap(Bundle.module.url(forResource: "study-parity", withExtension: "json", subdirectory: "Fixtures"))

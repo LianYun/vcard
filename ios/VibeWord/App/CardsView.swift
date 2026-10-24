@@ -46,6 +46,9 @@ struct QuickLearningView: View {
     @State private var filter = StudyFilter.all
     @State private var limit = 20
     let cards: [Card]
+    var title = "翻卡浏览"
+    var exitTitle = "返回我的卡片"
+    var fixedFilter: StudyFilter? = nil
     @Environment(\.dismiss) private var dismiss
     @State private var all = true
     @State private var selected = Set<String>()
@@ -56,7 +59,7 @@ struct QuickLearningView: View {
     private var matching: [Card] {
         cards.filter { card in (all || selected.contains { tag in
             tag.isEmpty ? (card.tags ?? []).isEmpty : (card.tags ?? []).contains(tag)
-        }) && filter.matches(card, library: store.library) }
+        }) && (fixedFilter ?? filter).matches(card, library: store.library) }
     }
     var body: some View {
         Group {
@@ -88,7 +91,8 @@ struct QuickLearningView: View {
             } else {
                 Form {
                     Section {
-                        Picker(L("专项范围"), selection: $filter) { ForEach(StudyFilter.allCases.filter { $0 != .suspended }, id: \.self) { Text(L($0.rawValue)).tag($0) } }
+                        if let fixedFilter { Text(L(fixedFilter.rawValue)) }
+                        else { Picker(L("专项范围"), selection: $filter) { ForEach(StudyFilter.allCases.filter { $0 != .suspended }, id: \.self) { Text(L($0.rawValue)).tag($0) } } }
                         Picker(L("每轮数量"), selection: $limit) { ForEach([10,20,50], id: \.self) { Text("\($0)").tag($0) } }
                     }
                     Section {
@@ -103,6 +107,8 @@ struct QuickLearningView: View {
                     footer: { Text(L("可多选标签，包含任一所选标签的卡片都会加入")) }
                     Section {
                         Text(L("共 {0} 张卡片", "\(matching.count)"))
+                        Text(L("不记录掌握程度，不影响学习进度和每日额度")).font(.caption).foregroundStyle(.secondary)
+                        if matching.isEmpty { Text(L(fixedFilter == .forgotten && all ? "最近没有遗忘记录。" : "没有匹配的卡片")).foregroundStyle(.secondary) }
                         Button(L("开始快速学习")) { session = Array(shuffleStudyCards(matching).prefix(limit)); index = 0; flipped = false }
                             .disabled(matching.isEmpty).accessibilityIdentifier("quick.start")
                     }
@@ -110,9 +116,9 @@ struct QuickLearningView: View {
             }
         }
         .background(Color(.systemGroupedBackground))
-        .navigationTitle(L("翻卡浏览")).navigationBarTitleDisplayMode(.inline)
+        .navigationTitle(L(title)).navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .topBarLeading) { Button(L("返回我的卡片")) { dismiss() } }
+            ToolbarItem(placement: .topBarLeading) { Button(L(exitTitle)) { dismiss() } }
             ToolbarItem(placement: .topBarTrailing) {
                 if session != nil { Button(L("重新选择标签")) { session = nil; flipped = false } }
             }
@@ -247,6 +253,7 @@ struct StudyTagSelector: View {
 }
 
 struct TagStudyView: View {
+    var initialScope: StudyScope? = nil
     @EnvironmentObject private var store: AppStore
     @Environment(\.dismiss) private var dismiss
     @State private var scope = StudyScope()
@@ -275,7 +282,7 @@ struct TagStudyView: View {
         .navigationTitle(L("本次复习范围")).navigationBarTitleDisplayMode(.inline)
         .toolbar { ToolbarItem(placement: .cancellationAction) { Button(L("关闭")) { dismiss() } } }
         .onAppear {
-            if !initialized { scope = store.library.studyScope; initialized = true }
+            if !initialized { scope = initialScope ?? store.library.studyScope; initialized = true }
         }
         .confirmationDialog(L("开始新的复习？"), isPresented: $replacing, titleVisibility: .visible) {
             Button(L("开始新的复习")) { start() }
@@ -300,4 +307,177 @@ struct TagStudyView: View {
         if await store.startSession(scope: scope) { studying = true }
     } }
 
+}
+
+struct LearningCalendarView: View {
+    @EnvironmentObject private var store: AppStore
+    @State private var month = String(Day.key().prefix(7))
+    @State private var selected = Day.key()
+    private var first: String { month + "-01" }
+    private var firstDate: Date { Day.calendar.date(from: DateComponents(year: Int(month.prefix(4)), month: Int(month.suffix(2)), day: 1))! }
+    private var days: [String] {
+        let offset = (Day.calendar.component(.weekday, from: firstDate) + 5) % 7
+        let count = Day.calendar.range(of: .day, in: .month, for: firstDate)!.count
+        return (0..<((offset + count + 6) / 7 * 7)).map { Day.adding($0 - offset, to: first) }
+    }
+    private var forecast: [String: [Card]] {
+        StudyCalendar.forecast(cards: store.library.cards, progress: store.library.progress, controls: store.library.controls, today: Day.key())
+    }
+    var body: some View {
+        let planned = forecast
+        let today = Day.key()
+        let recentStart = Day.adding(-6, to: today)
+        let recent = store.library.reviews.filter { !$0.undone && $0.day >= recentStart && $0.day <= today }
+        let todayReviews = recent.filter { $0.day == today }
+        let stats = store.library.stats.filter { $0.key.hasPrefix(month) && $0.key <= today }
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                HStack {
+                    Button { move(-1) } label: { Image(systemName: "chevron.left") }.accessibilityLabel(L("上个月"))
+                    Spacer()
+                    Text(firstDate, format: .dateTime.year().month(.wide)).font(.headline)
+                    Spacer()
+                    Button { move(1) } label: { Image(systemName: "chevron.right") }.accessibilityLabel(L("下个月"))
+                }.buttonStyle(.bordered)
+                Button(L("回到今天")) { month = String(Day.key().prefix(7)); selected = Day.key() }
+                overviewPanel {
+                    Text(L("月度概览")).font(.headline)
+                    HStack(alignment: .top) {
+                        metric("学习天数", stats.values.filter { $0.reviewed > 0 }.count)
+                        metric("复习次数", stats.values.reduce(0) { $0 + $1.reviewed })
+                        metric("待复习", planned.filter { $0.key.hasPrefix(month) }.values.reduce(0) { $0 + $1.count })
+                    }
+                }
+                overviewPanel {
+                    Text(L("今天") + " · " + today).font(.headline)
+                    HStack(alignment: .top) {
+                        metric("学习卡片", Set(todayReviews.map(\.cardId)).count)
+                        metric("评分次数", todayReviews.count)
+                        metric("待复习", planned[today]?.count ?? 0)
+                    }
+                }
+                overviewPanel {
+                    Text(L("近 7 天评分分布")).font(.headline)
+                    Text(recentStart + " – " + today).font(.caption).foregroundStyle(.secondary)
+                    HStack(alignment: .firstTextBaseline) {
+                        Text(recent.isEmpty ? "—" : "\(Int((Double(recent.filter { $0.quality < 3 }.count) / Double(recent.count) * 100).rounded()))%")
+                            .font(.title2.bold()).monospacedDigit()
+                        Text(L("遗忘率")).font(.caption).foregroundStyle(.secondary)
+                        Spacer()
+                        Text(L("共 {0} 次评分", "\(recent.count)")).font(.caption).foregroundStyle(.secondary)
+                    }
+                    ForEach(ReviewGrade.allCases, id: \.rawValue) { grade in
+                        let count = recent.filter { $0.quality == grade.rawValue }.count
+                        HStack(spacing: 12) {
+                            Text(grade.title).font(.caption).frame(minWidth: 40, alignment: .leading)
+                            ProgressView(value: Double(count), total: Double(max(1, recent.count))).tint(.indigo)
+                            Text("\(count)").font(.caption.bold()).monospacedDigit().frame(minWidth: 24, alignment: .trailing)
+                        }
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(grade.title + " · " + L("共 {0} 次评分", "\(count)"))
+                    }
+                    Text(L("评分统计基于已保存的明细；早期记录仅计入日历累计次数。"))
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                HStack {
+                    Text(L("月历")).font(.headline)
+                    Spacer()
+                    Text(L("周一开始")).font(.caption).foregroundStyle(.secondary)
+                }
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 7), spacing: 8) {
+                    ForEach(["一", "二", "三", "四", "五", "六", "日"], id: \.self) { Text(L("周" + $0)).font(.caption).foregroundStyle(.secondary) }
+                    ForEach(days, id: \.self) { day in
+                        calendarDay(day, due: planned[day]?.count ?? 0, today: today)
+                    }
+                }
+                HStack { Label(L("实际复习 · 次"), systemImage: "circle.fill").foregroundStyle(.green); Label(L("预计到期 · 张"), systemImage: "circle.fill").foregroundStyle(.indigo) }.font(.caption)
+                VStack(alignment: .leading, spacing: 16) {
+                    Text(selected).font(.headline).monospacedDigit()
+                    HStack(alignment: .top, spacing: 16) {
+                        dayMetric("复习次数", store.library.stats[selected]?.reviewed ?? 0, color: .green)
+                        dayMetric("待复习", planned[selected]?.count ?? 0, color: .indigo)
+                    }
+                    Divider()
+                    NavigationLink { StudyCenterView(section: 1) } label: {
+                        HStack {
+                            Text(L("查看详情")).font(.subheadline.weight(.medium))
+                            Spacer()
+                            Image(systemName: "chevron.right").font(.caption.weight(.semibold))
+                        }.foregroundStyle(.indigo).frame(minHeight: 32)
+                            .contentShape(Rectangle())
+                    }.buttonStyle(.plain)
+                }
+                .padding(16)
+                .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+
+                let cards = planned[selected] ?? []
+                if !cards.isEmpty {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text(L("待复习")).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                        LazyVStack(spacing: 0) {
+                            ForEach(cards) { card in
+                                NavigationLink { ReadingView(route: ReadingRoute(id: card.id, ids: cards.map(\.id))) } label: {
+                                    HStack(spacing: 12) {
+                                        Text(card.front)
+                                            .font(.body)
+                                            .foregroundStyle(.primary)
+                                            .multilineTextAlignment(.leading)
+                                            .lineLimit(3)
+                                            .frame(maxWidth: .infinity, alignment: .leading)
+                                        Image(systemName: "chevron.right")
+                                            .font(.caption.weight(.semibold))
+                                            .foregroundStyle(.tertiary)
+                                    }
+                                    .padding(.horizontal, 16).padding(.vertical, 14)
+                                    .frame(minHeight: 52)
+                                    .contentShape(Rectangle())
+                                }.buttonStyle(.plain)
+                                if card.id != cards.last?.id {
+                                    Divider().padding(.leading, 16)
+                                }
+                            }
+                        }
+                        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+                    }
+                }
+            }.padding(20)
+        }.background(Color(.systemGroupedBackground)).navigationTitle(L("学习日历")).navigationBarTitleDisplayMode(.inline)
+    }
+    private func calendarDay(_ day: String, due: Int, today: String) -> some View {
+        let reviewed = store.library.stats[day]?.reviewed ?? 0
+        let reviewLabel = L("{0} · 复习 {1}", day, "\(reviewed)")
+        let dueLabel = L("待复习") + " \(due)"
+        let todayLabel = day == today ? " · " + L("今天") : ""
+        return Button { selected = day } label: {
+            VStack(spacing: 5) {
+                Text(String(Int(day.suffix(2)) ?? 1)).font(.subheadline.bold())
+                Text("\(reviewed)").foregroundStyle(.green)
+                Text("\(due)").foregroundStyle(.indigo)
+            }.font(.caption2).frame(maxWidth: .infinity, minHeight: 68)
+                .background(selected == day ? Color.indigo.opacity(0.15) : Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 10))
+                .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(day == today ? Color.indigo : Color.clear, lineWidth: 2))
+                .opacity(day.hasPrefix(month) ? 1 : 0.4)
+        }.buttonStyle(.plain)
+            .accessibilityLabel(reviewLabel + " · " + dueLabel + todayLabel)
+            .accessibilityAddTraits(selected == day ? [.isSelected] : [])
+    }
+    private func overviewPanel<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 14, content: content)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(16)
+            .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+    }
+    private func dayMetric(_ title: String, _ count: Int, color: Color) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(L(title)).font(.caption).foregroundStyle(.secondary)
+            Text("\(count)").font(.title2.bold()).monospacedDigit().foregroundStyle(color)
+        }.frame(maxWidth: .infinity, alignment: .leading)
+    }
+    private func metric(_ title: String, _ count: Int) -> some View {
+        VStack(spacing: 6) { Text("\(count)").font(.title2.bold()); Text(L(title)).font(.caption).foregroundStyle(.secondary) }.frame(maxWidth: .infinity)
+    }
+    private func move(_ offset: Int) {
+        guard let date = Day.calendar.date(byAdding: .month, value: offset, to: firstDate) else { return }
+        month = String(Day.key(date).prefix(7)); selected = first
+    }
 }

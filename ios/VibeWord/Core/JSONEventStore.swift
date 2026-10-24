@@ -415,3 +415,22 @@ public extension JSONEventStore {
         }
     }
 }
+
+
+extension CardFile {
+    /// Same interchange layout as src/lib/export.ts (Obsidian Spaced Repetition).
+    public var obsidianMarkdown: String {
+        func flatten(_ value: String) -> String {
+            value.replacingOccurrences(of: "\r\n", with: "\n")
+                .replacingOccurrences(of: "\\n\\s*\\n+", with: "  \n", options: .regularExpression)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        var lines = ["#flashcards", ""]
+        for card in cards {
+            var back = flatten(card.back)
+            if let example = card.example, !example.isEmpty { back += "  \n*" + flatten(example) + "*" }
+            lines += [flatten(card.front), "?", back, ""]
+        }
+        return lines.joined(separator: "\n")
+    }
+}
