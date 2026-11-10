@@ -1,4 +1,4 @@
-// Storage layer: Tauri → SQLite (~/.vword/vword.db), browser → localStorage fallback.
+// Storage layer: Tauri → SQLite (~/.nuci/vword.db), browser → localStorage fallback.
 
 import { invoke as tauriInvoke } from '@tauri-apps/api/core'
 import type { Card, ImageGenConfig, LLMConfig, ProgressMap, SchedulingState, Settings } from '../types'

@@ -34,10 +34,10 @@ struct StudyWidgetView: View {
                     Text(entry.summary.syncedAt == nil ? "—" : "\(count)").font(.headline)
                 }
             case .accessoryInline:
-                Text(entry.summary.syncedAt == nil ? L("Vibe Word · 打开同步") : L("Vibe Word · {0} 张待复习", "\(count)"))
+                Text(entry.summary.syncedAt == nil ? L("Nuci · 打开同步") : L("Nuci · {0} 张待复习", "\(count)"))
             default:
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("VIBE WORD").font(.caption2).foregroundStyle(.secondary)
+                    Text("NUCI").font(.caption2).foregroundStyle(.secondary)
                     Text(entry.summary.syncedAt == nil ? L("打开手表，同步卡片") : L("{0} 张，等你想起。", "\(count)")).font(.headline)
                     Text(entry.summary.remainingInRound > 0 ? L("继续本轮学习") : L("开始一轮复习")).font(.caption2)
                 }
@@ -45,7 +45,7 @@ struct StudyWidgetView: View {
         }
         .containerBackground(.black, for: .widget)
         .widgetURL(URL(string: "vibeword://study"))
-        .accessibilityLabel(entry.summary.syncedAt == nil ? L("Vibe Word，打开同步") : L("Vibe Word，{0} 张待复习，点击开始", "\(count)"))
+        .accessibilityLabel(entry.summary.syncedAt == nil ? L("Nuci，打开同步") : L("Nuci，{0} 张待复习，点击开始", "\(count)"))
     }
 }
 @main

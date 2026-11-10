@@ -56,7 +56,7 @@ struct RootView: View {
                 }
             } else if let error = persistence.error {
                 ContentUnavailableView(L("无法打开数据"), systemImage: "externaldrive.badge.exclamationmark", description: Text(localizedMessage(error)))
-            } else { ProgressView(L("正在加载 Vibe Word…")) }
+            } else { ProgressView(L("正在加载 Nuci…")) }
         }
         .sheet(isPresented: $settings) { SettingsSheet() }
         .fullScreenCover(isPresented: $studying, onDismiss: { if let id = store.sessionDeck { tab = 1; store.deckToReveal = id } }) {

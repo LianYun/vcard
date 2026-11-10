@@ -78,15 +78,26 @@ export function rescheduleProjection(states: SchedulingState[],history:ReviewRec
     return {...migrated,interval,due:due<day?day:due}
   })
 }
+export function reviewTrainingSample(history: ReviewRecord[]) {
+  const records=history.filter(r=>!r.undone&&[1,3,4,5].includes(r.quality)).sort((a,b)=>a.timestamp-b.timestamp||a.id.localeCompare(b.id)).slice(-10000)
+  const eligible=records.filter(r=>r.before.lastReviewedAt!=null&&elapsedDays(r.before.lastReviewedAt,r.timestamp)>0)
+  const forgotten = eligible.filter(record => record.quality < 3).length
+  const recalled = eligible.length - forgotten
+  const cutoff = eligible[Math.floor(eligible.length * .8)]?.timestamp ?? 0
+  const holdout=eligible.filter(r=>r.timestamp>=cutoff)
+  let reason = ''
+  if (eligible.length < 200 || forgotten < 20 || recalled < 20) reason = '需要至少 200 次跨日复习，其中至少 20 次遗忘和 20 次记住'
+  else if (holdout.filter(r => r.quality < 3).length < 5 || holdout.filter(r => r.quality >= 3).length < 5 || eligible.length - holdout.length < 100) {
+    reason = '验证记录不足，请积累更多不同日期的复习后再优化'
+  }
+  return { records, cutoff, samples: eligible.length, forgotten, recalled, validation: holdout.length, reason }
+}
+
 /** Bounded on-device coordinate fit. Holdout is chronologically later, never used to
  * choose coordinates. Only effective reviews with a reliable preceding state are scored. */
 export function optimizeParameters(history:ReviewRecord[],config:SchedulerConfig,onProgress?:(n:number)=>void):OptimizationResult {
-  const records=history.filter(r=>!r.undone&&[1,3,4,5].includes(r.quality)).sort((a,b)=>a.timestamp-b.timestamp||a.id.localeCompare(b.id)).slice(-10000)
-  const eligible=records.filter(r=>r.before.lastReviewedAt!=null&&elapsedDays(r.before.lastReviewedAt,r.timestamp)>0)
-  if(eligible.length<200||eligible.filter(r=>r.quality<3).length<20||eligible.filter(r=>r.quality>=3).length<20) throw new Error('需要至少 200 次跨日复习，其中至少 20 次遗忘和 20 次记住')
-  const cutoff=eligible[Math.floor(eligible.length*.8)].timestamp
-  const holdout=eligible.filter(r=>r.timestamp>=cutoff)
-  if(holdout.filter(r=>r.quality<3).length<5||holdout.filter(r=>r.quality>=3).length<5||eligible.filter(r=>r.timestamp<cutoff).length<100) throw new Error('验证记录不足，请积累更多不同日期的复习后再优化')
+  const { records, cutoff, samples, validation, reason } = reviewTrainingSample(history)
+  if (reason) throw new Error(reason)
   function loss(weights:number[],validation:boolean):number {
     const c={...config,weights},e=engine(c),states=new Map<string,{memory:FSRSState;time:number}>()
     let sum=0,count=0
@@ -118,5 +129,5 @@ export function optimizeParameters(history:ReviewRecord[],config:SchedulerConfig
   }
   const baselineLoss=loss(config.weights,true),candidateLoss=loss(weights,true)
   const accepted=Number.isFinite(candidateLoss)&&candidateLoss<baselineLoss-.001
-  return {config:accepted?{...config,id:crypto.randomUUID(),weights,optimizedAt:Date.now()}:config,samples:eligible.length,training:eligible.filter(r=>r.timestamp<cutoff).length,validation:eligible.filter(r=>r.timestamp>=cutoff).length,baselineLoss,candidateLoss,accepted}
+  return {config:accepted?{...config,id:crypto.randomUUID(),weights,optimizedAt:Date.now()}:config,samples,training:samples-validation,validation,baselineLoss,candidateLoss,accepted}
 }

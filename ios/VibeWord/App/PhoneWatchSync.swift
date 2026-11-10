@@ -61,7 +61,7 @@ final class PhoneWatchSync: ObservableObject {
     }
     private func publish() async {
         guard persistence.ready, link.activated, link.installed else { status = link.status; return }
-        guard let deviceID else { status = "请在手表上打开 Vibe Word，接收学习卡片"; return }
+        guard let deviceID else { status = "请在手表上打开 Nuci，接收学习卡片"; return }
         do {
             let key = "watch.revision.\(sourceID)"
             let revision = defaults.integer(forKey: key) + 1

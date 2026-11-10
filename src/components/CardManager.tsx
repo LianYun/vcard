@@ -4,7 +4,7 @@ import type { LibrarySnapshot, StudyDetailsSnapshot } from '../hooks/useLibraryS
 import { selectStudyCards } from '../lib/study'
 import { DeckManager } from './DeckManager'
 import { inDeck, deckPath } from '../lib/decks'
-import { scopeLabel, ScopeSummary } from './TagSelector'
+import { scopeLabel } from './TagSelector'
 import { AnkiNoteEditor } from './AnkiNoteEditor'
 import { matchesTag, matchesStudyScope, normalizeTags } from '../lib/tags'
 import { t } from '../lib/i18n'
@@ -18,6 +18,7 @@ import type { Card, Deck, StudyData, StudyFilter, StudyScope } from '../types'
 import { StudyDetailsPage, type StudyDetails } from './StudyDetailsPage'
 import { StatsBar } from './StatsBar'
 import { StudyHub } from './StudyHub'
+import { TodayCardPreview } from './TodayCardPreview'
 import { CardsJSONAction } from './CardsJSONAction'
 import { Markdown } from './Markdown'
 import { useCardEditor } from './CardEditor'
@@ -134,6 +135,12 @@ export function CardManager({ history, historyError, snapshot, loadError, sectio
   const [scopeReady, setScopeReady] = useState(Boolean(snapshot))
   const defaultDeck = snapshot?.settings.studyDeckId ?? null
   const scopedCards = cards.filter(card => matchesStudyScope(card, defaultScope, decks) && inDeck(card, defaultDeck, decks))
+
+  const todaySelection = useMemo(() => {
+    if (section !== 'today' || !snapshot || !scopeReady) return null
+    const inScope = snapshot.cards.filter(card => inDeck(card, defaultDeck, snapshot.decks))
+    return selectStudyCards(inScope, snapshot.data, snapshot.settings, snapshot.meta, defaultScope, snapshot.decks)
+  }, [section, snapshot, scopeReady, defaultDeck, defaultScope])
 
   // Default-expanded group labels.
   const DEFAULT_OPEN: Record<string, boolean> = {
@@ -332,27 +339,29 @@ export function CardManager({ history, historyError, snapshot, loadError, sectio
         </>}
       </dialog>
       {loadError && <p role="alert" className="text-red-600">{loadError}</p>}
-      {section === 'today' && <div className="space-y-6">
+      {section === 'today' && <div className="today-study space-y-6">
       <StatsBar stats={snapshot?.stats} />
       <StudyHub onOpenDetails={onOpenDetails}
-        quickStudy={<><button className="btn-secondary" disabled={!scopeReady} onClick={onChooseDeckStudy}>{t("按牌组学习")}</button><button className="btn-secondary" disabled={!scopeReady} onClick={() => onTagStudy(defaultScope)}>{t("按标签学习")}</button><button className="btn-secondary" onClick={() => onBrowse(cards)} disabled={cards.length === 0}>{t("快速学习")}</button></>}>
+        preview={todaySelection && <TodayCardPreview reviews={todaySelection.reviews} fresh={todaySelection.fresh} decks={snapshot?.decks ?? []} />}
+        quickStudy={<><button className="btn-secondary" disabled={!scopeReady} onClick={onChooseDeckStudy}>{t("按牌组")}</button><button className="btn-secondary" disabled={!scopeReady} onClick={() => onTagStudy(defaultScope)}>{t("按标签")}</button><button className="btn-secondary" onClick={() => onBrowse(cards)} disabled={cards.length === 0}>{t("卡片浏览")}</button></>}>
         <div className="study-launch">
-          <div className="library-scope study-scope-label">{scopeReady ? <ScopeSummary scope={defaultScope} decks={decks} /> : t("准备中…")} <button className="study-quiet" onClick={onEditScope}>{t("修改")}</button></div>
-          {scopeReady && scopedCards.length === 0 && <p className="section-copy">{t("当前没有匹配卡片")}</p>}
           <div className="library-session-actions">
-            {onStudy && <button className="study-start-button study-session-button" onClick={() => onStudy(defaultScope, defaultDeck)} disabled={!scopeReady || scopedCards.length === 0}>
+            <button type="button" className="btn-secondary study-scope-label" disabled={!scopeReady} onClick={onEditScope} title={t("修改学习范围")}>
+              {scopeReady ? scopeLabel(defaultScope, decks) : t("准备中…")}
+            </button>
+            {onStudy && <button className="study-start-button" onClick={() => onStudy(defaultScope, defaultDeck)} disabled={!scopeReady || scopedCards.length === 0}>
               <span className="study-start-icon" aria-hidden="true">▶</span>{t("开始学习")}
             </button>}
-            {canResume && <button className="btn-secondary study-scope-label study-session-button" onClick={onResume}>{t("继续上次学习 · {0}", sessionDeckLabel ?? scopeLabel(sessionScope, decks))}</button>}
+            {canResume && <button className="btn-secondary" onClick={onResume} title={t("继续上次学习 · {0}", sessionDeckLabel ?? scopeLabel(sessionScope, decks))}>{t("继续")}</button>}
           </div>
+          {scopeReady && scopedCards.length === 0 && <p className="section-copy">{t("当前没有匹配卡片")}</p>}
         </div>
       </StudyHub>
       <section className="forgotten-study app-surface" aria-label={t('最近反复忘记的卡片')}>
         <div><h3>{t('最近反复忘记的卡片')}</h3>
-          <p>{t('近 7 天点过“重来”的卡片，按遗忘次数排序，每张学习一次。')}</p>
-          <p role={historyError ? 'alert' : 'status'}>{historyError ? t('学习记录加载失败，请重新打开页面重试。') : !history ? t('准备中…') : forgottenCards.length ? t('共 {0} 张卡片', forgottenCards.length) : t('最近没有遗忘记录。')}</p>
+          <p role={historyError ? 'alert' : 'status'}>{historyError ? t('学习记录加载失败，请重新打开页面重试。') : !history ? t('准备中…') : forgottenCards.length ? t('近 7 天点过“重来”的卡片') : t('最近没有遗忘记录。')}</p>
         </div>
-        <button className="btn-secondary" disabled={!history || !!historyError || !forgottenCards.length} onClick={() => onBrowse(forgottenCards, true)}>{t('学习一遍')}</button>
+        <button className="btn-secondary" disabled={!history || !!historyError || !forgottenCards.length} onClick={() => onBrowse(forgottenCards, true)}>{forgottenCards.length ? t('复习 {0} 张卡片', forgottenCards.length) : t('复习卡片')}</button>
       </section>
       </div>}
       {section === 'history' && <div className="space-y-6">

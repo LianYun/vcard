@@ -1,0 +1,215 @@
+.deck-detail {
+  display: grid;
+  gap: 20px;
+  color: var(--ui-text);
+}
+
+.deck-detail-study,
+.deck-detail-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.deck-detail-study {
+  justify-content: space-between;
+}
+
+.deck-detail-study .btn-primary {
+  min-width: 108px;
+}
+
+.deck-detail-actions .btn-secondary > span {
+  margin-inline-start: 4px;
+}
+
+.mac-app .deck-detail :is(.btn-primary, .btn-secondary, .btn-ghost, .btn-danger) {
+  min-height: 44px;
+  max-width: 100%;
+  white-space: normal;
+}
+
+.deck-detail-overview,
+.deck-list,
+.deck-detail-management {
+  border: 1px solid var(--ui-line);
+  border-radius: 14px;
+  background: var(--ui-surface);
+}
+
+.deck-detail-overview {
+  padding: clamp(14px, 3vw, 24px);
+}
+
+.deck-detail-study {
+  gap: 16px;
+  padding: 16px;
+  border-radius: 10px;
+  background: var(--ui-tint);
+}
+
+.deck-detail-stats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  flex: 0 1 240px;
+  gap: 12px;
+}
+
+.deck-detail-stats dd {
+  margin-top: 2px;
+  font-size: 1.625rem;
+  font-weight: 700;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.deck-detail-stats > div:last-child dd {
+  color: var(--ui-accent);
+}
+
+.deck-detail-stats dt,
+.deck-detail-help,
+.deck-list-meta {
+  color: color-mix(in srgb, var(--ui-muted) 75%, var(--ui-text));
+  font-size: 13px;
+}
+
+.deck-detail-help {
+  margin: 10px 0 16px;
+  line-height: 1.5;
+}
+
+.deck-detail-subdecks h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+  font-size: 15px;
+  font-weight: 650;
+}
+
+.deck-detail-subdecks h3 span {
+  padding: 0 7px;
+  border-radius: 6px;
+  background: var(--ui-tint);
+  color: var(--ui-accent);
+  font-size: 12px;
+}
+
+.deck-list li + li {
+  border-top: 1px solid var(--ui-line);
+}
+
+.deck-list-entry,
+.deck-detail-management summary {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 14px;
+  border-radius: 13px;
+  text-align: start;
+}
+
+.deck-list-branch {
+  display: flex;
+  align-items: center;
+}
+
+.deck-list-entry {
+  flex: 1;
+  min-width: 0;
+}
+
+.deck-list-toggle,
+.deck-list-toggle-space {
+  flex: 0 0 44px;
+}
+
+.deck-list-toggle {
+  display: grid;
+  place-items: center;
+  height: 44px;
+  margin-inline-start: 4px;
+  border-radius: 8px;
+}
+
+.deck-list-toggle-space {
+  margin-inline-start: 4px;
+}
+
+.deck-list-label {
+  display: grid;
+  gap: 4px;
+  flex: 1;
+  min-width: 0;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.deck-list-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+}
+
+.deck-list-ready {
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: var(--ui-soft);
+  font-size: 12px;
+}
+
+.deck-list-ready.has-cards {
+  background: var(--ui-tint);
+  color: var(--ui-accent);
+}
+
+.deck-detail-chevron {
+  flex: none;
+  color: var(--ui-muted);
+  font-size: 20px;
+  line-height: 1;
+}
+
+.deck-detail-management summary {
+  justify-content: space-between;
+  cursor: pointer;
+  list-style: none;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.deck-detail-management summary::-webkit-details-marker {
+  display: none;
+}
+
+.deck-detail-management[open] .deck-detail-chevron,
+.deck-list-toggle[aria-expanded="true"] .deck-detail-chevron {
+  transform: rotate(90deg);
+}
+
+.deck-detail-management .deck-detail-actions {
+  padding: 0 14px 12px;
+}
+
+.deck-list-entry:hover,
+.deck-list-toggle:hover,
+.deck-detail-management summary:hover {
+  background: var(--ui-soft);
+}
+
+:is(.deck-detail, .deck-overview) :is(button, summary):focus-visible {
+  outline: 2px solid var(--ui-accent);
+  outline-offset: 2px;
+}
+
+@media (max-width: 480px) {
+  .deck-detail-study .btn-primary {
+    width: 100%;
+  }
+}

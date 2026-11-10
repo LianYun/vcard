@@ -127,8 +127,8 @@ struct SettingsView: View {
                     }
                 }
                 DisclosureGroup(L("同步说明")) {
-                    Text(L("固定目录：iCloud Drive / VibeWordSync-v1"))
-                    Text(L("首次启用时，请授权 iCloud Drive 根目录下的 VibeWordSync-v1 文件夹；不存在时请先创建同名文件夹。"))
+                    Text(L("固定目录：iCloud Drive / NuciSync"))
+                    Text(L("首次启用时，请授权 iCloud Drive 根目录下的 NuciSync 文件夹；不存在时请先创建同名文件夹。"))
                     Text(L("卡片、进度和文字／画图模型配置一起同步，包含 API 地址、模型名和 API Key；API Key 以明文保存在同步文件中。"))
                 }
                 .font(.subheadline)

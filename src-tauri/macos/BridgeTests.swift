@@ -38,6 +38,22 @@ import CoreData
         defer { try? FileManager.default.removeItem(at: root) }
         try await testLibraryUpgrade(in: root.appendingPathComponent("upgrade-home"))
         if CommandLine.arguments.contains("--library-upgrade-only") { return }
+        let privateRoot = root.appendingPathComponent("private")
+        let sharedRoot = root.appendingPathComponent("cloud")
+        let direct = try JSONEventStore(directory: privateRoot, sharedDirectory: sharedRoot)
+        let deviceEvent = SyncEvent(kind: .seed)
+        let cardEvent = SyncEvent(kind: .add, card: Card(id: "cloud-card", front: "cloud", back: "云端"))
+        try direct.append([deviceEvent, cardEvent])
+        let directFiles = try direct.files()
+        precondition(directFiles.count == 2)
+        for file in directFiles {
+            let events = try EventFile.decode(OpenFormat.read(file)).events
+            let cloudFile = file.deletingLastPathComponent().deletingLastPathComponent().resolvingSymlinksInPath().path == sharedRoot.resolvingSymlinksInPath().path
+            precondition(events.map(\.id) == [cloudFile ? cardEvent.id : deviceEvent.id])
+        }
+        let directReopened = try JSONEventStore(directory: privateRoot, sharedDirectory: sharedRoot)
+        let directReopenedEvents = try directReopened.load()
+        precondition(Set(directReopenedEvents.map(\.id)) == [cardEvent.id, deviceEvent.id])
         var db: OpaquePointer?
         precondition(sqlite3_open(root.appendingPathComponent("vword.db").path, &db) == SQLITE_OK)
         let sql = """
@@ -324,7 +340,7 @@ import CoreData
         let providerFinished = DispatchSemaphore(value: 0)
         DispatchQueue.global().async {
             var error: NSError?
-            NSFileCoordinator().coordinate(writingItemAt: fixedRoot.appendingPathComponent("VibeWordSync-v1"), options: .forMerging, error: &error) { _ in
+            NSFileCoordinator().coordinate(writingItemAt: fixedRoot.appendingPathComponent("NuciSync"), options: .forMerging, error: &error) { _ in
                 providerStarted.signal()
                 _ = releaseProvider.wait(timeout: .now() + 3)
             }
@@ -358,7 +374,7 @@ import CoreData
         precondition(FolderSync.isPermissionError(NSError(domain: "wrapper", code: 1,
             userInfo: [NSUnderlyingErrorKey: NSError(domain: NSPOSIXErrorDomain, code: Int(EACCES))])))
         precondition(!FolderSync.isPermissionError(NSError(domain: NSCocoaErrorDomain, code: NSFileNoSuchFileError)))
-        let fixedFolder = fixedRoot.appendingPathComponent("VibeWordSync-v1", isDirectory: true)
+        let fixedFolder = fixedRoot.appendingPathComponent("NuciSync", isDirectory: true)
         let deniedEvents = fixedFolder.appendingPathComponent("events")
         let beforeDeniedSync = try fixedStore.load()
         try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: deniedEvents.path)
@@ -384,15 +400,15 @@ import CoreData
         try fixed.setICloudEnabled(false)
         let disabledAgain = try FolderSync(directory: fixedLocal, fixedCloudRoot: fixedRoot)
         precondition(!disabledAgain.isConnected)
-        precondition(FileManager.default.fileExists(atPath: fixedRoot.appendingPathComponent("VibeWordSync-v1/events").path))
+        precondition(FileManager.default.fileExists(atPath: fixedRoot.appendingPathComponent("NuciSync/events").path))
         let localEvents = try fixedStore.load()
         precondition(!localEvents.isEmpty)
         let missingCloud = try FolderSync(directory: fixedLocal, fixedCloudRoot: root.appendingPathComponent("unavailable-cloud"))
         do { try missingCloud.setICloudEnabled(true); preconditionFailure("Unavailable iCloud accepted") } catch {}
         precondition(!missingCloud.isConnected)
-        precondition(FolderSync.isFixedICloudFolder(URL(fileURLWithPath: "/private/var/mobile/Library/Mobile Documents/com~apple~CloudDocs/VibeWordSync-v1")))
-        precondition(!FolderSync.isFixedICloudFolder(URL(fileURLWithPath: "/private/var/mobile/Documents/VibeWordSync-v1")))
-        precondition(!FolderSync.isFixedICloudFolder(URL(fileURLWithPath: "/private/var/mobile/Library/Mobile Documents/com~apple~CloudDocs/Other/VibeWordSync-v1")))
+        precondition(FolderSync.isFixedICloudFolder(URL(fileURLWithPath: "/private/var/mobile/Library/Mobile Documents/com~apple~CloudDocs/NuciSync")))
+        precondition(!FolderSync.isFixedICloudFolder(URL(fileURLWithPath: "/private/var/mobile/Documents/NuciSync")))
+        precondition(!FolderSync.isFixedICloudFolder(URL(fileURLWithPath: "/private/var/mobile/Library/Mobile Documents/com~apple~CloudDocs/Other/NuciSync")))
         print("PASS: unified preferences, validation, fixed iCloud root, legacy bookmark isolation, enable/disable/reopen, retained data, unavailable iCloud and iOS folder validation")
         // Grading replies contain only one durable result and changed sibling controls.
         let deltaBridge = CloudBridge(directory: root.appendingPathComponent("delta-tests"))

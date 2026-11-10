@@ -19,24 +19,26 @@ interface Props {
   stage?: string
 }
 
+export function renderMarkdown(content: string): string {
+  if (typeof content !== 'string') {
+    log.warn('non-string content', { type: typeof content, content })
+    return ''
+  }
+  try {
+    return DOMPurify.sanitize(marked.parse(content, { async: false }) as string, { ADD_URI_SAFE_ATTR: ['data-media-id'], ALLOWED_URI_REGEXP: /^(?:(?:https?|mailto|data|blob|vibe-media):|[^a-z]|[a-z+.-]+(?:[^a-z+.:.-]|$))/i })
+  } catch (err) {
+    log.error('parse failed', err, { content: content.slice(0, 100) })
+    return DOMPurify.sanitize(content)
+  }
+}
+
 export function Markdown({ content, className = '', stage }: Props) {
   const root = useRef<HTMLDivElement>(null)
   const [mediaError, setMediaError] = useState('')
   const [mediaRevision, setMediaRevision] = useState(0)
   useEffect(() => { const refresh = () => setMediaRevision(v => v + 1); window.addEventListener('vibe-library-changed', refresh); return () => window.removeEventListener('vibe-library-changed', refresh) }, [])
   const [zoom, setZoom] = useState<string | null>(null)
-  const html = useMemo(() => {
-    if (typeof content !== 'string') {
-      log.warn('non-string content', { type: typeof content, content })
-      return ''
-    }
-    try {
-      return DOMPurify.sanitize(marked.parse(content, { async: false }) as string, { ADD_URI_SAFE_ATTR: ['data-media-id'], ALLOWED_URI_REGEXP: /^(?:(?:https?|mailto|data|blob|vibe-media):|[^a-z]|[a-z+.-]+(?:[^a-z+.:.-]|$))/i })
-    } catch (err) {
-      log.error('parse failed', err, { content: content.slice(0, 100) })
-      return DOMPurify.sanitize(content)
-    }
-  }, [content])
+  const html = useMemo(() => renderMarkdown(content), [content])
 
   useEffect(() => {
     const element = root.current

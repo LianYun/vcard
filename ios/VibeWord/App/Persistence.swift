@@ -31,7 +31,7 @@ final class Persistence: ObservableObject {
     private var timer: Timer?
     private var scheduled: Task<Void, Never>?
 
-    init(directory: URL? = nil, legacyURL: URL? = nil, fixedICloud: Bool = false) {
+    init(directory: URL? = nil, legacyURL: URL? = nil, fixedICloud: Bool = false, sharedDirectory: URL? = nil) {
         self.fixedICloud = fixedICloud
         opening = Task { [weak self] in
             guard let self else { return }
@@ -39,7 +39,7 @@ final class Persistence: ObservableObject {
                 let requestedDirectory = directory
                 let store = try await EventWorkers.run { [self] in
                     let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
-                    var defaultDirectory = documents.appendingPathComponent("VibeWord", isDirectory: true)
+                    var defaultDirectory = documents.appendingPathComponent("Nuci", isDirectory: true)
                     #if DEBUG && targetEnvironment(simulator)
                     if Self.isLocalPreview {
                         defaultDirectory = documents.appendingPathComponent("VibeWordPreview", isDirectory: true)
@@ -49,7 +49,14 @@ final class Persistence: ObservableObject {
                     }
                     #endif
                     let directory = requestedDirectory ?? defaultDirectory
-                    let store = try JSONEventStore(directory: directory)
+                    if requestedDirectory == nil && !Self.isLocalPreview {
+                        let oldDirectory = documents.appendingPathComponent("VibeWord", isDirectory: true)
+                        let files = FileManager.default
+                        if !files.fileExists(atPath: directory.path) && files.fileExists(atPath: oldDirectory.path) {
+                            try files.moveItem(at: oldDirectory, to: directory)
+                        }
+                    }
+                    let store = try JSONEventStore(directory: directory, sharedDirectory: sharedDirectory)
                     store.onBackupResult = { [weak self] message in Task { @MainActor in self?.backupError = message } }
                     #if DEBUG && targetEnvironment(simulator)
                     // Seed isolated UI-test stores once; relaunch must retain edits and deletions.
@@ -87,7 +94,7 @@ final class Persistence: ObservableObject {
                     }
                 } catch { syncStatus = fixedICloud ? "iCloud 配置无法读取；本地数据可用" : "文件夹授权失效，请重新选择；本地数据可用" }
                 iCloudEnabled = folderSync?.iCloudEnabled ?? false
-                folderName = folderSync?.folder.map { fixedICloud ? "iCloud Drive / VibeWordSync-v1" : $0.lastPathComponent }
+                folderName = folderSync?.folder.map { fixedICloud ? "iCloud Drive / NuciSync" : $0.lastPathComponent }
                 if folderSync != nil { syncStatus = folderName == nil ? (fixedICloud ? "仅使用本地数据" : "本地 JSON · 尚未选择同步文件夹") : "已连接 \(folderName!)；等待同步" }
                 if fixedICloud && iCloudEnabled && needsICloudAuthorization { syncStatus = "请授权固定的 iCloud 目录" }
                 if !Self.isLocalPreview {
@@ -169,10 +176,13 @@ final class Persistence: ObservableObject {
     }
     func setICloudEnabled(_ enabled: Bool) async throws {
         guard fixedICloud, let folderSync else { throw OpenFormat.failure("iCloud 配置无法读取；本地数据可用") }
+        if store?.sharedDirectory != nil && !enabled {
+            throw OpenFormat.failure("资料库存储在 iCloud Drive，关闭同步前须先迁回本地")
+        }
         try await folderSync.configure { try $0.setICloudEnabled(enabled) }
         iCloudEnabled = enabled
-        folderName = enabled ? "iCloud Drive / VibeWordSync-v1" : nil
-        syncStatus = enabled ? "已连接 iCloud Drive / VibeWordSync-v1；等待同步" : "仅使用本地数据"
+        folderName = enabled ? "iCloud Drive / NuciSync" : nil
+        syncStatus = enabled ? "已连接 iCloud Drive / NuciSync；等待同步" : "仅使用本地数据"
     }
     func connectFolder(_ url: URL) async throws {
         guard !fixedICloud else { throw OpenFormat.failure("iCloud 目录不可更改") }
@@ -208,6 +218,14 @@ final class Persistence: ObservableObject {
         }
         let configurationRevision = folderSync.configurationRevision
         do {
+            if store.sharedDirectory != nil {
+                publish(try await EventWorkers.run {
+                    try store.refreshSharedFiles()
+                    return try store.snapshot()
+                })
+                syncStatus = "资料库存储在 iCloud Drive；iCloud 传输由系统处理"
+                return
+            }
             if fullCheck { _ = try await perform { $0.invalidate(); return try $0.load() }; syncRevision = snapshot.revision }
             _ = try await folderSync.synchronizeInBackground(store, fullCheck: fullCheck, onImport: { [weak self] in self?.publishImported($0) })
             publish(try await EventWorkers.run { try store.snapshot() })

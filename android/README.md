@@ -1,4 +1,4 @@
-# Vibe Word Android
+# Nuci Android
 
 Android 应用壳（Java + 系统 WebView）打包仓库现有 React 页面，直接复用同一套 SM-2、调度、AI 提示词、三并发生成队列、Markdown 编辑器、搜索、卡片管理和热力图。不是重新编写的 Compose 原生 UI，也不需要本机 Vite 服务才能运行。
 

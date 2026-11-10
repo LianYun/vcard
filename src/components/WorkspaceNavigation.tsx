@@ -11,7 +11,7 @@ export const WORKSPACE_PAGES: { key: WorkspacePage; label: string; group?: strin
   { key: 'settings', label: '设置' },
 ]
 export function WorkspaceBrand() {
-  return <img className="workspace-brand" src={appIcon} alt="Vibe Word" width={32} height={32} draggable={false} />
+  return <img className="workspace-brand" src={appIcon} alt="Nuci" width={32} height={32} draggable={false} />
 }
 export function PanelIcon() {
   return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></svg>

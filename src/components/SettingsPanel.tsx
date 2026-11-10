@@ -13,7 +13,7 @@ import type { Card, StudyScope } from '../types'
 import { DEFAULT_SHORTCUTS, SHORTCUT_ACTIONS, SHORTCUT_KEYS, normalizeShortcuts, shortcutLabel, validShortcuts } from '../lib/shortcuts'
 import { setTheme, useTheme } from '../lib/theme'
 import { localizedMessage, t, useLanguage, setLanguage } from '../lib/i18n'
-import { forwardRef, useEffect, useImperativeHandle, useId, useRef, useState, type ReactNode } from 'react'
+import { forwardRef, useEffect, useImperativeHandle, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { listen } from '@tauri-apps/api/event'
 import { invoke } from '@tauri-apps/api/core'
 import {
@@ -28,14 +28,55 @@ const native = '__TAURI_INTERNALS__' in window
 const equal = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 
 function SettingsHelp({ title, children }: { title: string; children: ReactNode }) {
-  const dialog = useRef<HTMLDialogElement>(null)
   const id = useId()
+  const button = useRef<HTMLButtonElement>(null)
+  const tooltip = useRef<HTMLDivElement>(null)
+  const [anchor, setAnchor] = useState<{ x: number; y: number } | null>(null)
+
+  useLayoutEffect(() => {
+    if (!anchor || !tooltip.current) return
+    const { width, height } = tooltip.current.getBoundingClientRect()
+    const left = Math.max(8, Math.min(anchor.x + 12, window.innerWidth - width - 8))
+    const below = anchor.y + 14
+    const top = below + height <= window.innerHeight - 8 ? below : Math.max(8, anchor.y - height - 12)
+    Object.assign(tooltip.current.style, { left: `${left}px`, top: `${top}px` })
+  }, [anchor])
+
+  useEffect(() => {
+    if (!anchor) return
+    const dismiss = () => setAnchor(null)
+    const onPointerDown = (event: PointerEvent) => {
+      if (!button.current?.contains(event.target as Node)) dismiss()
+    }
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') dismiss()
+    }
+    document.addEventListener('pointerdown', onPointerDown)
+    document.addEventListener('keydown', onKeyDown)
+    window.addEventListener('scroll', dismiss, true)
+    window.addEventListener('resize', dismiss)
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown)
+      document.removeEventListener('keydown', onKeyDown)
+      window.removeEventListener('scroll', dismiss, true)
+      window.removeEventListener('resize', dismiss)
+    }
+  }, [anchor])
+
   return <>
-    <button type="button" className="settings-help" aria-label={`${title} · ${t('帮助')}`} aria-haspopup="dialog" onClick={() => dialog.current?.showModal()}><span aria-hidden="true">?</span></button>
-    <dialog ref={dialog} className="settings-help-dialog app-surface" aria-labelledby={id} onClick={event => { if (event.target === event.currentTarget) { const bounds = event.currentTarget.getBoundingClientRect(); if (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom) dialog.current?.close() } }}>
-      <header><h3 id={id} className="section-title">{title}</h3><button type="button" className="settings-close" aria-label={t('关闭')} onClick={() => dialog.current?.close()}>×</button></header>
-      <div className="settings-help-copy">{children}</div>
-    </dialog>
+    <button ref={button} type="button" className="settings-help"
+      aria-label={`${title} · ${t('帮助')}`} aria-describedby={anchor ? id : undefined}
+      onClick={event => {
+        const bounds = event.currentTarget.getBoundingClientRect()
+        setAnchor(anchor ? null : event.detail
+          ? { x: event.clientX, y: event.clientY }
+          : { x: bounds.left, y: bounds.bottom })
+      }}
+      onPointerLeave={event => { if (event.pointerType !== 'touch') setAnchor(null) }}
+      onBlur={() => setAnchor(null)}>
+      <span aria-hidden="true">?</span>
+    </button>
+    {anchor && <div ref={tooltip} id={id} role="tooltip" className="settings-help-tip">{children}</div>}
   </>
 }
 
@@ -161,36 +202,49 @@ export const SettingsPanel = forwardRef<SettingsHandle, Props>(function Settings
 
   return (
     <div className="settings-panel">
+      <header className="settings-intro">
+        <h2>{t('设置')}</h2>
+        <p>{t('调整学习安排、界面和卡片生成方式。')}</p>
+        <nav className="settings-jump" aria-label={t('设置导航')}>
+          <a href="#settings-learning">{t('学习与复习')}</a>
+          <a href="#settings-smart-review">{t('智能复习')}</a>
+          <a href="#settings-interface">{t('外观与语言')}</a>
+          <a href="#settings-models">{t('AI 模型')}</a>
+          <a href="#settings-shortcut-heading">{t('快捷键')}</a>
+          {cloudEnabled !== null && <a href="#settings-sync">{t('数据同步')}</a>}
+        </nav>
+      </header>
 
-      <section className="settings-group" aria-labelledby="settings-learning-heading">
+      <section id="settings-learning" className="settings-group" aria-labelledby="settings-learning-heading">
       <h2 id="settings-learning-heading" className="settings-group-title">{t('学习与复习')}</h2>
       <fieldset disabled={!loaded || saving} className="min-w-0">
       <section id="study-settings" className="app-surface settings-section settings-study">
-        <div className="settings-heading"><h3 className="section-title">{t("学习设置")}</h3><SettingsHelp title={t("学习设置")}><p>{t("控制每天自动引入多少张新词卡。已学过的复习卡片不受此限制。")}</p></SettingsHelp></div>
-        <label htmlFor="daily-limit" className="block text-sm font-semibold text-slate-700">{t("每天新词上限")}</label>
-        <input
-          id="daily-limit"
-          type="number"
-          min={0}
-          max={100}
-          value={newCardsPerDay}
-          onChange={(e) => setNewCardsPerDay(Number(e.target.value))}
-          className="app-field w-32"
-        />
-        <h4 className="font-semibold">{t('默认学习范围')}</h4>
-        <p className="section-copy">{t('点击「开始学习」时使用此范围，下次开始生效。')}</p>
-        <StudyScopeEditor value={studyScope} onChange={value => { setStudyScope(value); setStudyDeckId(null) }} cards={cards} decks={decks} />
-        {selection && <div aria-live="polite">
-          <p>{t('合计匹配 {0} 张卡片，已去重', selection.matching.length)}</p>
-          <p>{t('本次可学：待复习 {0} 张 · 新卡 {1} 张', selection.reviews.length, selection.fresh.length)}</p>
-          {selection.matching.length === 0 && <p className="section-copy">{t('当前没有匹配卡片')}</p>}
-        </div>}
+        <div className="settings-heading"><h3 className="section-title">{t("学习设置")}</h3></div>
+        <div className="settings-control-row">
+          <div>
+            <label htmlFor="daily-limit" className="font-semibold">{t("每天新词上限")}</label>
+            <p id="daily-limit-help" className="section-copy">{t("控制每天自动引入多少张新词卡。已学过的复习卡片不受此限制。")}</p>
+          </div>
+          <input id="daily-limit" type="number" min={0} max={100} value={newCardsPerDay}
+            aria-describedby="daily-limit-help"
+            onChange={e => setNewCardsPerDay(Number(e.target.value))} className="app-field" />
+        </div>
+        <div className="settings-scope">
+          <h4 className="font-semibold">{t('默认学习范围')}</h4>
+          <p className="section-copy">{t('点击「开始学习」时使用此范围，下次开始生效。')}</p>
+          <StudyScopeEditor value={studyScope} onChange={value => { setStudyScope(value); setStudyDeckId(null) }} cards={cards} decks={decks} />
+          {selection && <div className="settings-scope-summary" aria-live="polite">
+            <p>{t('合计匹配 {0} 张卡片，已去重', selection.matching.length)}</p>
+            <p>{t('本次可学：待复习 {0} 张 · 新卡 {1} 张', selection.reviews.length, selection.fresh.length)}</p>
+            {selection.matching.length === 0 && <p className="section-copy">{t('当前没有匹配卡片')}</p>}
+          </div>}
+        </div>
       </section>
       </fieldset>
       <SchedulerSettings ref={scheduler} onDirty={setSchedulerDirty} />
       </section>
       <fieldset disabled={!loaded || saving} className="settings-sections min-w-0">
-      <section className="settings-group" aria-labelledby="settings-interface-heading">
+      <section id="settings-interface" className="settings-group" aria-labelledby="settings-interface-heading">
       <h2 id="settings-interface-heading" className="settings-group-title">{t('外观与语言')}</h2>
       <div className="settings-general">
       <section className="app-surface settings-section">
@@ -203,22 +257,24 @@ export const SettingsPanel = forwardRef<SettingsHandle, Props>(function Settings
         <p className="section-copy">{t('立即生效并自动保存，所有页面使用同一外观。')}</p>
       </section>
       <section className="app-surface settings-section">
-        <div className="settings-heading"><label id="interface-language-label" htmlFor="interface-language" className="section-title">{t('语言')}</label><SettingsHelp title={t('语言')}><p>{t('语言仅应用于本机界面，不改变卡片内容。')}</p></SettingsHelp></div>
+        <div className="settings-heading"><label id="interface-language-label" htmlFor="interface-language" className="section-title">{t('语言')}</label></div>
         <AppSelect label={t('语言')} id="interface-language" value={draftLanguage} onChange={setDraftLanguage} options={[
           { value: 'system', label: t('跟随系统') },
           { value: 'zh-Hans', label: '简体中文' },
           { value: 'en', label: 'English' },
         ]} />
+        <p className="section-copy">{t('语言仅应用于本机界面，不改变卡片内容。')}</p>
       </section>
 
       </div>
 
       </section>
-      <section className="settings-group" aria-labelledby="settings-model-heading">
+      <section id="settings-models" className="settings-group" aria-labelledby="settings-model-heading">
       <h2 id="settings-model-heading" className="settings-group-title">{t('AI 模型')}</h2>
       <div className="settings-models">
       <section className="app-surface settings-section">
         <div className="settings-heading"><h3 className="section-title">{t("AI 模型配置")}</h3><SettingsHelp title={t("AI 模型配置")}><p>{t("配置 OpenAI 兼容 API 后，添加卡片时可使用 AI 自动生成释义、例句、词源等。 支持 OpenAI / DeepSeek / 通义千问 / Moonshot / Ollama 等。")}</p></SettingsHelp></div>
+        <p className="section-copy">{t('用于生成卡片的释义、例句和词源。')}</p>
 
         <div>
           <label htmlFor="text-url" className="mb-1 block text-sm font-semibold text-slate-700">{t("API 地址")}</label>
@@ -263,6 +319,7 @@ export const SettingsPanel = forwardRef<SettingsHandle, Props>(function Settings
 
       <section className="app-surface settings-section">
         <div className="settings-heading"><h3 className="section-title">{t("画图模型配置（可选）")}</h3><SettingsHelp title={t("画图模型配置（可选）")}><p>{t("配置后，AI 生成卡片时会用例句改写为画面描述并生成一张配图，嵌入到「英→中」卡片正面。 留空则不生成图片。支持 OpenAI DALL·E 及任何兼容 /images/generations 端点的服务商。")}</p></SettingsHelp></div>
+        <p className="section-copy">{t('根据例句生成卡片配图。留空时只生成文字。')}</p>
 
         <div>
           <label htmlFor="image-url" className="mb-1 block text-sm font-semibold text-slate-700">{t("API 地址")}</label>
@@ -300,7 +357,7 @@ export const SettingsPanel = forwardRef<SettingsHandle, Props>(function Settings
       </section>
       </div>
       </section>
-      <section className="app-surface settings-section">
+      <section id="settings-shortcut-heading" className="app-surface settings-section">
         <div className="settings-heading justify-between"><h3 className="section-title">{t('快捷键')}</h3><button type="button" className="btn-secondary" onClick={() => setShortcuts({ ...DEFAULT_SHORTCUTS })}>{t('恢复默认')}</button></div>
         <p className="section-copy">{t('仅在本机生效；输入文字时不触发。保存配置后生效。')}</p>
         <div className="settings-shortcuts">{SHORTCUT_ACTIONS.map(({ action, label }) => <label key={action} className="shortcut-setting">
@@ -310,11 +367,11 @@ export const SettingsPanel = forwardRef<SettingsHandle, Props>(function Settings
         {!validShortcuts(shortcuts) && <p role="alert" className="text-red-600">{t('快捷键不能重复，请为每个操作选择不同的按键')}</p>}
       </section>
       </fieldset>
-      <section className="settings-group settings-cloud" aria-label={t('数据同步')}>
+      <section id="settings-sync" className="settings-group settings-cloud" aria-label={t('数据同步')}>
       <h2 className="settings-group-title">{t('数据同步')}</h2>
       <fieldset disabled={!loaded || saving} className="min-w-0">
       {cloudEnabled !== null && <section className="app-surface settings-section">
-        <div className="settings-heading"><h3 className="section-title">iCloud</h3><SettingsHelp title="iCloud"><p>{t('固定目录：iCloud Drive / VibeWordSync-v1')}</p><p>{t('关闭后仅使用本地数据，保留已有的 iCloud 文件。')}</p><p>{t('卡片、进度和文字／画图模型配置一起同步，包含 API 地址、模型名和 API Key；API Key 以明文保存在同步文件中。')}</p></SettingsHelp></div>
+        <div className="settings-heading"><h3 className="section-title">iCloud</h3><SettingsHelp title="iCloud"><p>{t('固定目录：iCloud Drive / NuciSync')}</p><p>{t('关闭后仅使用本地数据，保留已有的 iCloud 文件。')}</p><p>{t('卡片、进度和文字／画图模型配置一起同步，包含 API 地址、模型名和 API Key；API Key 以明文保存在同步文件中。')}</p></SettingsHelp></div>
         <label className="flex items-center gap-2"><input type="checkbox" checked={cloudEnabled} onChange={e => setCloudEnabled(e.target.checked)} />{t('将数据同步到 iCloud')}</label>
       </section>}
       </fieldset>

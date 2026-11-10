@@ -1,7 +1,7 @@
 export async function connect() {
   const pages = await (await fetch('http://127.0.0.1:9223/json')).json()
   const page = pages.find(page => page.url.startsWith('https://appassets.androidplatform.net/'))
-  if (!page) throw new Error('Vibe Word WebView not found; adb forward the current app PID first')
+  if (!page) throw new Error('Nuci WebView not found; adb forward the current app PID first')
   const socket = new WebSocket(page.webSocketDebuggerUrl)
   await new Promise((resolve, reject) => { socket.onopen = resolve; socket.onerror = reject })
   let next = 0

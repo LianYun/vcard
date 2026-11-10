@@ -1,4 +1,4 @@
-# Vibe Word
+# Nuci
 
 一个用 React + TypeScript 实现的轻量级背单词应用，采用 SuperMemo-2 间隔重复算法。浏览器使用 localStorage；Mac 和 iPhone 使用开放 JSON 文件，并可通过用户选择的 iCloud Drive 文件夹同步。无需自建后端。
 

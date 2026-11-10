@@ -15,7 +15,7 @@
 
 | 平台 | 队列位置 |
 | --- | --- |
-| Mac | `~/.vword/ai-tasks.json`，原子替换 |
+| Mac | `~/.nuci/ai-tasks.json`，原子替换 |
 | iOS | 本地库目录下的 `local-ai/ai-tasks.json`，原子替换 |
 | 其他 Tauri 端 | SQLite 的 `ai-tasks-v1` 设置项 |
 | Web / Android WebView | IndexedDB `vibe-word-ai` |

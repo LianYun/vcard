@@ -14,7 +14,7 @@ bash ios/scripts/run-watch-simulator.sh --demo
 
 `--demo` 仅在 Debug 模拟器生效，使用单独的 `watch-demo.json`，内置 5 张示例卡片，
 不连接手机、不写表盘共享存储。正式安装没有内置假数据。
-不带参数启动正常模式，首次打开会提示在配对 iPhone 上打开 Vibe Word。
+不带参数启动正常模式，首次打开会提示在配对 iPhone 上打开 Nuci。
 可通过 `WATCH_DEVICE_ID` 和 `WATCH_BUILD_DIR` 指定模拟器和构建目录。
 
 首版流程：每轮最多 5 张 → 回忆 → 查看答案 → 重来/困难/良好/简单。

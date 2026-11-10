@@ -10,12 +10,16 @@ pub struct DbState(pub Mutex<Connection>);
 
 fn db_path() -> PathBuf {
     let home = dirs::home_dir().expect("cannot find home directory");
-    home.join(".vword")
+    home.join(".nuci")
 }
 
 pub fn init_db() -> Connection {
     let dir = db_path();
-    fs::create_dir_all(&dir).expect("failed to create ~/.vword");
+    let legacy_dir = dir.with_file_name(".vword");
+    if !dir.exists() && legacy_dir.is_dir() {
+        fs::rename(&legacy_dir, &dir).expect("failed to move ~/.vword to ~/.nuci");
+    }
+    fs::create_dir_all(&dir).expect("failed to create ~/.nuci");
     let db_file = dir.join("vword.db");
     let conn = Connection::open(&db_file).expect("failed to open database");
 

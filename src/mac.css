@@ -25,7 +25,7 @@ body { -webkit-font-smoothing:antialiased; }
 .mac-sidebar-settings { margin-top:auto; }
 .mac-sidebar-settings svg { color:currentColor; }
 .mac-main { margin-left:232px;padding:32px 28px 60px;min-width:0; }
-.mac-main>div { max-width:1240px;margin-inline:auto; }
+.mac-main>div { max-width:var(--workspace-content-width);margin-inline:auto; }
 .mac-main h2 { letter-spacing:-.6px; }
 .mac-app .app-surface { border-color:var(--ui-line);border-radius:12px;box-shadow:none; }
 .mac-app .app-field { border-color:var(--ui-line);border-radius:7px;background:var(--ui-surface);box-shadow:0 1px 2px #00000004; }
@@ -34,17 +34,11 @@ body { -webkit-font-smoothing:antialiased; }
 .mac-app .btn-primary:hover { filter:brightness(1.08); }
 .mac-app .btn-secondary { background:var(--ui-surface);border:1px solid var(--ui-line);color:var(--ui-text);box-shadow:0 1px 2px #00000008; }
 .mac-app .btn-secondary:hover { background:var(--ui-soft); }
-.mac-stats { gap:0;border-bottom:1px solid var(--ui-line);padding-bottom:24px; }
-.mac-stats .app-surface { border:0;border-radius:0;background:transparent;text-align:left;padding:4px 24px; }
-.mac-stats .app-surface:first-child { padding-left:0; }
-.mac-stats .app-surface+.app-surface { border-left:1px solid var(--ui-line); }
-.mac-stats .text-2xl { font-size:32px;font-weight:600;letter-spacing:-1px;font-variant-numeric:tabular-nums; }
 .mac-app .study-hub { background:var(--ui-surface);padding:24px; }
 .mac-app .study-eyebrow { letter-spacing:0;font-weight:500; }
 .mac-app .study-start-button { min-height:42px;gap:10px;padding:7px 18px 7px 8px;border:0;border-radius:9px;background:rgb(var(--brand-600));font-size:14px;font-weight:600;box-shadow:0 1px 3px #0002; }
 .mac-app .study-start-button:hover { transform:none;filter:brightness(1.08); }
 .mac-app .study-start-icon { width:28px;height:28px;border-radius:6px;font-size:11px; }
-.mac-app .study-launch .study-session-button { min-height:44px;padding-block:7px;border-radius:9px;font-size:14px;line-height:20px; }
 .mac-app .library-browser { border:0;background:transparent;padding:8px 0; }
 .mac-app .library-list { border-radius:9px; }
 .mac-app .deck-navigation button { font-size:13px;border-radius:6px; }
@@ -66,8 +60,6 @@ body { -webkit-font-smoothing:antialiased; }
   .mac-nav-item { justify-content:center;min-height:44px;padding:8px; }
   .mac-nav-item svg { width:19px;height:19px; }
   .mac-main { margin-left:0;padding:24px 16px 40px; }
-  .mac-stats .app-surface { padding:4px 14px; }
-  .mac-stats .text-2xl { font-size:28px; }
   .mac-app .btn-primary,.mac-app .btn-secondary,.mac-app .btn-danger,.mac-app .btn-ghost { min-height:44px; }
   .mac-app .study-hub { padding:18px; }
 }
@@ -166,14 +158,9 @@ body { -webkit-font-smoothing:antialiased; }
 .mac-main>.settings-panel { gap:20px; }
 .mac-sidebar { padding-top:16px; }
 .mac-native-window .mac-sidebar { padding-top:52px; }
-.mac-main .mac-stats { padding-bottom:16px; }
-.mac-main .mac-stats .app-surface { display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;padding:0 20px; }
-.mac-main .mac-stats .app-surface:first-child { padding-left:0; }
-.mac-main .mac-stats .text-2xl { font-size:26px; }
 .mac-main .study-hub { padding:20px; }
 .mac-main .study-hub-nav { gap:16px; }
 .mac-main .study-hub>.study-hub-actions { margin-top:16px;padding-top:12px;gap:8px; }
-.mac-main .study-hub-actions button { min-height:36px; }
 .mac-main .calendar-summary { gap:12px 28px;padding:0 0 16px;margin-bottom:16px; }
 .mac-main .calendar-summary strong { font-size:20px; }
 .mac-main .calendar-detail h3 { margin-bottom:16px; }
@@ -209,9 +196,8 @@ body { -webkit-font-smoothing:antialiased; }
 .card-editor-inline .card-editor-face { padding:16px; }
 .card-editor-inline .card-editor-examples { padding-top:12px; }
 .mac-app .study-header { min-height:52px;padding:4px 20px; }
-.mac-app .study-scroll { padding:16px 20px 24px; }
+.mac-app .study-scroll { padding-block:16px 24px; }
 .mac-app .browse-header-inner { padding-block:8px; }
-.mac-app .browse-intro { margin-bottom:16px; }
 .mac-app .browse-content { padding-top:16px; }
 .mac-app .tag-study-page { padding-top:12px; }
 .mac-app .tag-study-page>h2 { display:inline;font-size:20px; }
@@ -243,9 +229,7 @@ body:has(.mac-native-window) .card-editor-page .card-editor-header { top:-1px; }
   .workspace-toolbar .settings-savebar { flex-wrap:nowrap;gap:8px; }
   .workspace-toolbar .settings-save-status { font-size:11px; }
   .workspace-toolbar .settings-savebar>.btn-primary { min-width:80px;min-height:44px; }
-  .mac-main .mac-stats .app-surface { gap:2px 8px;padding-inline:10px; }
   .mac-main .study-hub { padding:16px; }
-  .mac-main .study-hub-actions button { min-height:44px; }
   .mac-main .calendar-summary { gap:8px 16px; }
   .card-editor-inline .card-editor-meta>label { flex-basis:100%;min-width:0;flex-wrap:wrap; }
   .card-editor-inline .card-editor-meta>label input { min-width:120px; }
@@ -268,7 +252,10 @@ body:has(.mac-native-window) .card-editor-page .card-editor-header { top:-1px; }
 .mac-native-window.workspace-focus .mac-window-drag-region { width:112px; }
 .mac-native-window .study-shell { height:100dvh; }
 .mac-native-window.workspace-focus .study-header { padding-left:124px; }
-.mac-native-window.workspace-focus .browse-header { padding-left:112px; }
+/* Below 1240px + 2 × 112px, the centered nav would overlap the native controls. */
+@media (max-width:1464px) {
+  .mac-native-window.workspace-focus .browse-header { padding-top:36px; }
+}
 .scope-toolbar { display:flex;align-items:center;gap:12px;min-height:52px; }
 .scope-toolbar h2 { font-size:20px; }
 .mac-native-window .tag-study-page { padding-top:0; }

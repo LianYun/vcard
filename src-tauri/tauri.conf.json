@@ -1,6 +1,6 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
-  "productName": "Vibe Word",
+  "productName": "Nuci",
   "version": "0.1.0",
   "identifier": "com.vibeword.app",
   "build": {
@@ -12,7 +12,7 @@
   "app": {
     "windows": [
       {
-        "title": "Vibe Word · 背单词",
+        "title": "Nuci",
         "hiddenTitle": true,
         "titleBarStyle": "Overlay",
         "trafficLightPosition": { "x": 26, "y": 26 },

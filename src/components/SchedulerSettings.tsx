@@ -1,5 +1,5 @@
 import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react'
-import { DEFAULT_SCHEDULER, elapsedDays, rescheduleProjection, validateConfig } from '../lib/fsrs'
+import { DEFAULT_SCHEDULER, rescheduleProjection, reviewTrainingSample, validateConfig } from '../lib/fsrs'
 import { loadSchedulerConfig, loadStudyData, rescheduleAll, saveSchedulerConfig } from '../lib/storage'
 import { addDays, todayKey } from '../lib/date'
 import type { OptimizationResult, SchedulerConfig, StudyData } from '../types'
@@ -14,20 +14,29 @@ export const SchedulerSettings = forwardRef<SchedulerSettingsHandle, {onDirty:(d
   const [busy,setBusy]=useState(false),[progress,setProgress]=useState(0)
   const [message,setMessage]=useState(''),[error,setError]=useState('')
   const [result,setResult]=useState<OptimizationResult|null>(null),[confirm,setConfirm]=useState(false)
+  const [forecastOpen, setForecastOpen] = useState(false)
+  const confirmDialog = useRef<HTMLDialogElement>(null)
   const worker=useRef<Worker|null>(null)
   async function reload() {
     const [c,d]=await Promise.all([loadSchedulerConfig(),loadStudyData()])
     setConfig(c);setBaseline(c);setLearning(c.learningSteps.join(' '));setRelearning(c.relearningSteps.join(' '));setData(d)
   }
   useEffect(()=>{void reload().catch(e=>setError(String(e)));return()=>worker.current?.terminate()},[])
+  useEffect(() => {
+    if (!confirm) return
+    const dialog = confirmDialog.current
+    dialog?.showModal()
+    return () => dialog?.close()
+  }, [confirm])
   const states=useMemo(()=>Object.values(data?.progress??{}).filter(s=>!data?.controls[s.cardId]?.suspended),[data])
-  const projection=useMemo(()=>rescheduleProjection(states,data?.reviews??[],config),[states,data,config])
+  const projection=useMemo(()=>forecastOpen ? rescheduleProjection(states,data?.reviews??[],config) : [],[states,data,config,forecastOpen])
   const end=addDays(todayKey(),7)
   const before=states.filter(s=>s.lastReviewedAt!=null&&s.learningDue==null&&s.due<=end).length
   const after=projection.filter(s=>s.due<=end).length
-  const eligible=(data?.reviews??[]).filter(r=>!r.undone&&r.before.lastReviewedAt!=null&&elapsedDays(r.before.lastReviewedAt,r.timestamp)>0)
-  const ready=eligible.length>=200&&eligible.filter(r=>r.quality<3).length>=20&&eligible.filter(r=>r.quality>=3).length>=20
+  const training = useMemo(() => reviewTrainingSample(data?.reviews ?? []), [data])
   const dirty=JSON.stringify(config)!==JSON.stringify(baseline)||learning!==baseline.learningSteps.join(' ')||relearning!==baseline.relearningSteps.join(' ')
+  const retention = Math.round(config.retention * 100)
+  const savedRetention = Math.round(baseline.retention * 100)
   useEffect(()=>{onDirty(dirty)},[dirty,onDirty])
   useImperativeHandle(ref,()=>({save:()=>dirty?save():Promise.resolve(true)}))
   async function save(candidate?:SchedulerConfig):Promise<boolean> {
@@ -47,21 +56,136 @@ export const SchedulerSettings = forwardRef<SchedulerSettingsHandle, {onDirty:(d
     w.onerror=e=>{setError(e.message);w.terminate();worker.current=null;setBusy(false)}
     w.postMessage({history:data?.reviews??[],config:baseline})
   }
-  return <section className="app-surface settings-section fsrs-settings" aria-label={t('智能复习')}>
-    <div className="fsrs-heading"><div><div className="fsrs-title"><h3 className="section-title">{t('智能复习')}</h3><span className="fsrs-badge">FSRS-6</span></div><p>{t('根据每次回忆的难易和间隔，安排下一次见面。')}</p></div><span className="fsrs-chip">{baseline.optimizedAt?t('个人参数'):t('默认参数')}</span></div>
-    {error&&<p role="alert" className="text-red-600">{localizedMessage(error)}</p>}
-    {message&&<p role="status" className="status-success">{message}</p>}
-    <fieldset disabled={busy||!data}>
-      <div className="fsrs-overview"><div className="fsrs-retention"><label htmlFor="fsrs-retention">{t('目标记忆保持率')}<strong>{Math.round(config.retention*100)}%</strong></label><input id="fsrs-retention" type="range" min="70" max="97" step="1" value={Math.round(config.retention*100)} onChange={e=>setConfig({...config,retention:Number(e.target.value)/100})}/><p>{t('90% 是均衡起点。提高保持率会缩短间隔，增加复习次数。')}</p></div>
-      <div className="fsrs-forecast"><div><small>{t('未来 7 天已安排')}</small><strong>{before}<span>{t('张')}</span></strong></div><span aria-hidden="true">→</span><div><small>{t('按当前保持率重排')}</small><strong>{after}<span>{t('张')}</span></strong></div><p>{t('仅估算已学卡片的下一次到期，包含逾期；不预测之后的重复评分。')}</p></div></div>
-      <details><summary>{t('学习步骤与间隔')}</summary><div className="fsrs-fields"><label>{t('新卡步骤（分钟）')}<input className="app-field" value={learning} onChange={e=>setLearning(e.target.value)} placeholder="1 10"/></label><label>{t('重学步骤（分钟）')}<input className="app-field" value={relearning} onChange={e=>setRelearning(e.target.value)} placeholder="10"/></label><label>{t('最大间隔（天）')}<input className="app-field" type="number" min="1" max="36500" value={config.maximumInterval} onChange={e=>setConfig({...config,maximumInterval:Number(e.target.value)})}/></label></div><p>{t('用空格分隔递增的分钟数。困难表示费力想起；忘记请选重来。')}</p><div className="fsrs-actions"><button className="btn-secondary" onClick={()=>{setConfig(structuredClone(DEFAULT_SCHEDULER));setLearning('1 10');setRelearning('10');setResult(null)}}>{t('恢复默认参数')}</button></div></details>
-
+  async function reschedule() {
+    setBusy(true)
+    setError('')
+    setMessage('')
+    try {
+      await rescheduleAll(baseline.id)
+      await reload()
+      setMessage(t('已备份并重新安排'))
+    } catch (reason) {
+      setError(String(reason))
+    } finally {
+      setConfirm(false)
+      setBusy(false)
+    }
+  }
+  return <section id="settings-smart-review" className="app-surface settings-section fsrs-settings" aria-labelledby="smart-review-title">
+    <div className="settings-heading fsrs-heading">
+      <h3 id="smart-review-title" className="section-title">{t('智能复习')}</h3>
+      <span className="fsrs-chip">FSRS-6 · {baseline.optimizedAt ? t('个人参数') : t('默认参数')}</span>
+    </div>
+    <p className="section-copy">{t('每次评分后，系统会根据你记得有多牢，决定这张卡片下次何时出现。')}</p>
+    {error && <p role="alert" className="text-red-600">{localizedMessage(error)}</p>}
+    {message && <p role="status" className="status-success">{message}</p>}
+    <fieldset className="fsrs-retention" disabled={busy || !data}>
+      <div className="fsrs-retention-control">
+        <div className="fsrs-retention-heading">
+          <label htmlFor="fsrs-retention">{t('目标记忆率')}</label>
+          <output htmlFor="fsrs-retention">{retention}%</output>
+        </div>
+        <p className="section-copy" id="fsrs-retention-help">{t('目标是在卡片下次到期时，每 100 张能想起约 {0} 张。', retention)}</p>
+        <input id="fsrs-retention" type="range" min="70" max="97" step="1"
+          aria-describedby="fsrs-retention-help fsrs-retention-scale fsrs-retention-timing"
+          aria-valuetext={`${retention}%`}
+          value={retention}
+          onChange={event => setConfig({ ...config, retention: Number(event.target.value) / 100 })} />
+        <div className="fsrs-retention-scale" id="fsrs-retention-scale"><span>{t('间隔更长 · 复习较少')}</span><span>{t('间隔更短 · 复习较多')}</span></div>
+        <div className="fsrs-retention-footer">
+          <p className="section-copy">{retention !== savedRetention ? t('已保存的目标为 {0}%。', savedRetention) : t('默认目标为 90%。')}</p>
+          {config.retention !== DEFAULT_SCHEDULER.retention && <button className="btn-ghost" onClick={() => setConfig({ ...config, retention: DEFAULT_SCHEDULER.retention })}>{t('恢复到 90%')}</button>}
+        </div>
+      </div>
+      <div className="fsrs-timing">
+        <strong>{t('何时生效')}</strong>
+        <p className="section-copy" id="fsrs-retention-timing">{t('保存后，每张卡片在下次评分时使用新设置。若要更新已排好的日期，请使用下方的「重新安排已学卡片」。')}</p>
+      </div>
     </fieldset>
-    <details className="fsrs-personal"><summary>{t('根据我的记录优化')}</summary><p>{t('在本机训练，使用较晚的记录独立验证；改善后再应用。')}</p><p>{t('跨日复习 {0} 次 · 遗忘 {1} 次',eligible.length,eligible.filter(r=>r.quality<3).length)}</p><button className="btn-secondary" disabled={busy||!ready||dirty} onClick={optimize}>{t('优化个人参数')}</button>{!ready&&<small>{t('需要至少 200 次跨日复习，其中至少 20 次遗忘和 20 次记住')}</small>}
-      {worker.current&&<div role="status"><progress value={progress} max="1"/><span>{Math.round(progress*100)}%</span><button className="study-quiet" onClick={()=>{worker.current?.terminate();worker.current=null;setBusy(false)}}>{t('取消')}</button></div>}
-      {result&&<div className="fsrs-result" role="status"><strong>{result.accepted?t('找到更适合你的参数'):t('当前参数表现更稳，继续使用')}</strong><p>{t('验证记录 {0} 次 · 预测误差 {1} → {2}（越低越好）',result.validation,result.baselineLoss.toFixed(4),result.candidateLoss.toFixed(4))}</p>{result.accepted&&<button disabled={busy||dirty} className="btn-primary" onClick={()=>void save(result.config)}>{t('应用优化结果')}</button>}</div>}
-    </details>
-    <details className="fsrs-reschedule"><summary>{t('重新安排已学卡片')}</summary><p>{t('应用设置不会改动现有到期日。需要立即重排时，会先自动备份；暂停卡片和学习中的卡片不参与。')}</p><button className="btn-secondary" disabled={busy||dirty||!data} onClick={()=>setConfirm(true)}>{t('预览并重新安排')}</button></details>
-    {confirm&&<div className="study-modal-backdrop"><section className="study-modal" role="dialog" aria-modal="true" aria-label={t('重新安排已学卡片')}><h2>{t('重新安排已学卡片')}</h2><p>{t('将更新 {0} 张卡片，未来 7 天到期量由 {1} 张变为 {2} 张。',projection.length,before,after)}</p><div className="fsrs-actions"><button className="btn-secondary" disabled={busy} onClick={()=>setConfirm(false)}>{t('取消')}</button><button className="btn-primary" disabled={busy} onClick={async()=>{setBusy(true);setError('');try{await rescheduleAll(baseline.id);await reload();setConfirm(false);setMessage(t('已备份并重新安排'))}catch(e){setError(String(e));setConfirm(false)}finally{setBusy(false)}}}>{t('备份并重新安排')}</button></div></section></div>}
+    <div className="fsrs-advanced">
+      <h4>{t('高级选项')}</h4>
+      <details>
+        <summary><span><strong>{t('学习步骤与间隔')}</strong><small>{t('调整新卡或忘记的卡片多久后再出现。')}</small></span></summary>
+        <fieldset className="fsrs-option-body" disabled={busy || !data}>
+          <div className="fsrs-fields">
+            <div>
+              <label htmlFor="fsrs-learning-steps">{t('新卡步骤（分钟）')}</label>
+              <input id="fsrs-learning-steps" aria-describedby="fsrs-learning-help" className="app-field" value={learning} onChange={event => setLearning(event.target.value)} placeholder="1 10" />
+              <small id="fsrs-learning-help">{t('例如 1 10。新卡点「重来」后 1 分钟再出现，点「良好」可进入 10 分钟的下一步。')}</small>
+            </div>
+            <div>
+              <label htmlFor="fsrs-relearning-steps">{t('重学步骤（分钟）')}</label>
+              <input id="fsrs-relearning-steps" aria-describedby="fsrs-relearning-help" className="app-field" value={relearning} onChange={event => setRelearning(event.target.value)} placeholder="10" />
+              <small id="fsrs-relearning-help">{t('已学卡片点「重来」后，先按这些分钟数重新练习。')}</small>
+            </div>
+            <div>
+              <label htmlFor="fsrs-maximum-interval">{t('最大间隔（天）')}</label>
+              <input id="fsrs-maximum-interval" aria-describedby="fsrs-interval-help" className="app-field" type="number" min="1" max="36500" value={config.maximumInterval}
+                onChange={event => setConfig({ ...config, maximumInterval: Number(event.target.value) })} />
+              <small id="fsrs-interval-help">{t('两次长期复习最多间隔多少天。')}</small>
+            </div>
+          </div>
+          <p>{t('用空格分隔递增的分钟数。困难表示费力想起；忘记请选重来。')}</p>
+          <button className="btn-secondary" onClick={() => {
+            setConfig(structuredClone(DEFAULT_SCHEDULER))
+            setLearning(DEFAULT_SCHEDULER.learningSteps.join(' '))
+            setRelearning(DEFAULT_SCHEDULER.relearningSteps.join(' '))
+            setResult(null)
+          }}>{t('重置所有智能复习设置')}</button>
+        </fieldset>
+      </details>
+      <details className="fsrs-personal">
+        <summary><span><strong>{t('根据我的记录优化')}</strong><small>{t('用自己的复习记录测试更适合你的排程模型。')}</small></span></summary>
+        <div className="fsrs-option-body">
+          <p>{t('在本机训练，再用较晚的复习记录检验预测是否更准。结果更好时，你可以选择应用。')}</p>
+          {data && <dl className="fsrs-counts">
+            <div><dt>{t('跨日复习')}</dt><dd>{training.samples}</dd></div>
+            <div><dt>{t('忘记')}</dt><dd>{training.forgotten}</dd></div>
+            <div><dt>{t('记住')}</dt><dd>{training.recalled}</dd></div>
+          </dl>}
+          {data && training.reason && <p>{localizedMessage(training.reason)}</p>}
+          {dirty && <p>{t('请先保存复习设置，再测试个人模型。')}</p>}
+          <button className="btn-secondary" disabled={busy || !data || !!training.reason || dirty} onClick={optimize}>{t('测试个人模型')}</button>
+          {worker.current && <div role="status">
+            <progress aria-label={t('优化个人参数')} value={progress} max="1" />
+            <span>{Math.round(progress * 100)}%</span>
+            <button className="study-quiet" onClick={() => {
+              worker.current?.terminate()
+              worker.current = null
+              setBusy(false)
+            }}>{t('取消')}</button>
+          </div>}
+          {result && <div className="fsrs-result" role="status">
+            <strong>{t(result.accepted ? '找到更适合你的参数' : '当前参数表现更稳，继续使用')}</strong>
+            <p>{t('验证记录 {0} 次 · 预测误差 {1} → {2}（越低越好）', result.validation, result.baselineLoss.toFixed(4), result.candidateLoss.toFixed(4))}</p>
+            {result.accepted && <button disabled={busy || dirty} className="btn-primary" onClick={() => void save(result.config)}>{t('应用优化结果')}</button>}
+          </div>}
+        </div>
+      </details>
+      <details onToggle={event => setForecastOpen(event.currentTarget.open)}>
+        <summary><span><strong>{t('重新安排已学卡片')}</strong><small>{t('预览未来 7 天的变化，再决定是否更新已有到期日。')}</small></span></summary>
+        <div className="fsrs-option-body">
+          <p>{t('确认后会先自动备份，再更新已学卡片的到期日。暂停卡片和仍在学习步骤中的卡片会跳过。')}</p>
+          {data && forecastOpen && (projection.length ? <div className="fsrs-forecast">
+            <strong>{t('未来 7 天到期（含逾期）')}</strong>
+            <dl className="fsrs-counts">
+              <div><dt>{t('现有安排')}</dt><dd>{t('共 {0} 张卡片', before)}</dd></div>
+              <div><dt>{t('按当前设置重排后')}</dt><dd>{t('共 {0} 张卡片', after)}</dd></div>
+            </dl>
+            <p>{t('仅估算每张卡片的下一次到期。')}</p>
+          </div> : <p>{t('目前没有可重新安排的已学卡片。')}</p>)}
+          {dirty && <p>{t('请先保存设置，再重新安排。')}</p>}
+          <button className="btn-secondary" disabled={busy || dirty || !projection.length} onClick={() => setConfirm(true)}>{t('预览并重新安排')}</button>
+        </div>
+      </details>
+    </div>
+    <dialog ref={confirmDialog} className="deck-dialog" aria-labelledby="fsrs-confirm-title" onCancel={event => { event.preventDefault(); if (!busy) setConfirm(false) }}>
+      <header><h2 id="fsrs-confirm-title">{t('重新安排已学卡片')}</h2></header>
+      <p>{t('将更新 {0} 张卡片，未来 7 天到期量由 {1} 张变为 {2} 张。', projection.length, before, after)}</p>
+      <footer>
+        <button className="btn-secondary" disabled={busy} onClick={() => setConfirm(false)}>{t('取消')}</button>
+        <button className="btn-primary" disabled={busy} onClick={() => void reschedule()}>{t('备份并重新安排')}</button>
+      </footer>
+    </dialog>
   </section>
 })

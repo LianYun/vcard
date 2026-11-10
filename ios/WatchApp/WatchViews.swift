@@ -36,7 +36,7 @@ struct WatchRootView: View {
                     }
                 }
             }
-            .navigationTitle(showingRound ? "" : "Vibe Word")
+            .navigationTitle(showingRound ? "" : "Nuci")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
@@ -72,7 +72,7 @@ private struct WatchHomeView: View {
                 if store.study.snapshot == nil {
                     Image(systemName: "iphone.and.arrow.forward").font(.largeTitle).foregroundStyle(WatchStyle.accent)
                     Text(L("从手机带来第一张卡")).font(.headline).multilineTextAlignment(.center)
-                    Text(L("请在配对 iPhone 上打开 Vibe Word，添加卡片后同步到手表。"))
+                    Text(L("请在配对 iPhone 上打开 Nuci，添加卡片后同步到手表。"))
                         .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
                     Button(L("获取学习卡片")) { store.synchronize() }.accessibilityIdentifier("requestSync")
                 } else {

@@ -177,7 +177,7 @@ export default function App() {
       </WorkspaceToolbarContext.Provider>
       <footer {...(layout.mobile && layout.drawer ? { inert: '' } : {})} hidden={focused} className="workspace-footer">
         <button type="button" className="workspace-storage-status" onClick={() => switchTab('settings')} title={t('查看同步设置')}><span ref={setStatusTarget} /></button>
-        <span>{library.error ? t('读取失败') : library.snapshot ? t('{0} 张卡片', library.snapshot.cards.length) : t('加载中…')}</span>
+        {(tab !== 'today' || library.error) && <span>{library.error ? t('读取失败') : library.snapshot ? t('{0} 张卡片', library.snapshot.cards.length) : t('加载中…')}</span>}
       </footer>
     </div>
   )

@@ -122,7 +122,7 @@ public enum WatchStudyError: LocalizedError {
         case .invalidData: return "学习数据格式不兼容，请更新手机和手表应用后重试。"
         case .differentPhone: return "还有学习记录未传回原手机，请先连接原手机完成同步。"
         case .wrongDevice: return "收到旧设备的数据，正在等待当前手表的学习包。"
-        case .noSnapshot: return "请先在 iPhone 上打开 Vibe Word，同步学习卡片。"
+        case .noSnapshot: return "请先在 iPhone 上打开 Nuci，同步学习卡片。"
         }
     }
 }

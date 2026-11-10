@@ -34,7 +34,7 @@ final class FolderSync: @unchecked Sendable {
     }
     static func isFixedICloudFolder(_ url: URL) -> Bool {
         let url = url.standardizedFileURL
-        return url.lastPathComponent == "VibeWordSync-v1"
+        return url.lastPathComponent == "NuciSync"
             && url.deletingLastPathComponent().lastPathComponent == "com~apple~CloudDocs"
     }
     private var preferenceURL: URL { bookmarkURL.deletingLastPathComponent().appendingPathComponent("icloud-enabled.json") }
@@ -62,7 +62,7 @@ final class FolderSync: @unchecked Sendable {
                     if let url = try? URL(resolvingBookmarkData: data, options: [.withSecurityScope, .withoutUI], relativeTo: nil, bookmarkDataIsStale: &stale) {
                         // Restore the grant without touching iCloud during app startup.
                         // The worker validates the directory under that grant before exchange.
-                        if url.standardizedFileURL == fixedCloudRoot.appendingPathComponent("VibeWordSync-v1").standardizedFileURL {
+                        if url.standardizedFileURL == fixedCloudRoot.appendingPathComponent("NuciSync").standardizedFileURL {
                             authorizedFolder = url
                         } else { permissionDenied = true }
                     } else { permissionDenied = true }
@@ -110,7 +110,7 @@ final class FolderSync: @unchecked Sendable {
             guard (try? scope.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true else {
                 throw OpenFormat.failure("iCloud Drive 不可用，请先在系统设置中启用")
             }
-            try FileManager.default.createDirectory(at: (authorizedFolder ?? fixedCloudRoot.appendingPathComponent("VibeWordSync-v1")).appendingPathComponent("events"), withIntermediateDirectories: true)
+            try FileManager.default.createDirectory(at: (authorizedFolder ?? fixedCloudRoot.appendingPathComponent("NuciSync")).appendingPathComponent("events"), withIntermediateDirectories: true)
         }
         try JSONEncoder().encode(enabled).write(to: preferenceURL, options: .atomic)
         folder = enabled ? fixedCloudRoot : nil
@@ -118,9 +118,9 @@ final class FolderSync: @unchecked Sendable {
     }
     func authorizeICloudFolder(_ url: URL) throws {
         configurationChanged()
-        let expected = fixedCloudRoot?.appendingPathComponent("VibeWordSync-v1").standardizedFileURL
+        let expected = fixedCloudRoot?.appendingPathComponent("NuciSync").standardizedFileURL
         guard (requiresFixedFolder && Self.isFixedICloudFolder(url)) || (expected != nil && url.standardizedFileURL == expected) else {
-            throw OpenFormat.failure("只能授权 iCloud Drive 根目录下的 VibeWordSync-v1 文件夹")
+            throw OpenFormat.failure("只能授权 iCloud Drive 根目录下的 NuciSync 文件夹")
         }
         let granted = url.startAccessingSecurityScopedResource()
         defer { if granted { url.stopAccessingSecurityScopedResource() } }
@@ -270,7 +270,7 @@ final class FolderSync: @unchecked Sendable {
             authorizedFolder = nil; self.folder = nil
             throw OpenFormat.failure("请授权固定的 iCloud 目录")
         }
-        let root = authorizedFolder ?? (requiresFixedFolder ? folder : folder.appendingPathComponent("VibeWordSync-v1", isDirectory: true))
+        let root = authorizedFolder ?? (requiresFixedFolder ? folder : folder.appendingPathComponent("NuciSync", isDirectory: true))
         if authorizedFolder != nil {
             let values = try root.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
             guard values.isDirectory == true, values.isSymbolicLink != true else { throw OpenFormat.failure("请选择文件夹") }

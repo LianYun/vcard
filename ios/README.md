@@ -1,4 +1,4 @@
-# Vibe Word 原生 iOS
+# Nuci 原生 iOS
 
 SwiftUI / iOS 17+ / iPhone、iPad。工程无第三方运行时依赖，和现有 React/Tauri 应用放在同一仓库。
 
@@ -78,7 +78,7 @@ SwiftUI / iOS 17+ / iPhone、iPad。工程无第三方运行时依赖，和现�
 
 1. 打开 `ios/VibeWord.xcodeproj`，选择 `VibeWord` scheme，配置自己的 Team 和可用的 Bundle ID。
 2. iPhone 开启开发者模式后连接 Mac 安装。手机主 App 不再申请 CloudKit、iCloud 容器或推送权限；Personal Team 可用于手机开发测试。Watch 目标的 App Groups 签名要求独立处理。
-3. 在设置中启用 iCloud 并统一保存。目录固定为 `iCloud Drive/VibeWordSync-v1`；iPhone 首次启用需授权该目录，Mac 自动使用该目录。
+3. 在设置中启用 iCloud 并统一保存。目录固定为 `iCloud Drive/NuciSync`；iPhone 首次启用需授权该目录，Mac 自动使用该目录。
 4. 在桌面端配置文字及画图模型，通过 iCloud 同步到手机后，即可在添加页使用 AI 制卡。手机不支持手动新增、JSON 导入或修改模型配置。
 5. 设置页修改后在底部显示统一保存按钮，关闭前可保存、放弃或继续编辑；有草稿时禁用滑动关闭。退到后台或被系统结束时保留本机草稿，下次打开恢复设置面板；iOS 不允许应用拦截退出。
 

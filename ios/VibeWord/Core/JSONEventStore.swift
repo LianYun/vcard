@@ -189,6 +189,8 @@ public struct CardFile: Codable {
 public final class JSONEventStore: @unchecked Sendable {
     private let lock = NSRecursiveLock()
     public let directory: URL
+    public let sharedDirectory: URL?
+    private var sharedFiles: [URL] = []
     private var cachedEvents: [SyncEvent]?
     private var exports: [String: Data] = [:]
     private var eventBytes: [String: Data] = [:]
@@ -198,14 +200,29 @@ public final class JSONEventStore: @unchecked Sendable {
     private var backupDay: String?
     public var onBackupResult: (@Sendable (String?) -> Void)?
 
-    public init(directory: URL) throws {
+    public init(directory: URL, sharedDirectory: URL? = nil) throws {
         self.directory = directory
+        self.sharedDirectory = sharedDirectory
+        if let sharedDirectory {
+            try FileManager.default.createDirectory(at: sharedDirectory.appendingPathComponent("events"), withIntermediateDirectories: true)
+        }
         try FileManager.default.createDirectory(at: directory.appendingPathComponent("events"), withIntermediateDirectories: true)
     }
     public func files() throws -> [URL] {
-        try FileManager.default.contentsOfDirectory(at: directory.appendingPathComponent("events"),
-            includingPropertiesForKeys: [.isRegularFileKey], options: [.skipsHiddenFiles])
+        try ([directory] + [sharedDirectory].compactMap { $0 }).flatMap { root in
+            try FileManager.default.contentsOfDirectory(at: root.appendingPathComponent("events"),
+                includingPropertiesForKeys: [.isRegularFileKey], options: [.skipsHiddenFiles])
+        }
             .filter { $0.pathExtension == "json" }.sorted { $0.lastPathComponent < $1.lastPathComponent }
+    }
+    public func refreshSharedFiles() throws {
+        lock.lock(); defer { lock.unlock() }
+        guard let sharedDirectory else { return }
+        let root = sharedDirectory.resolvingSymlinksInPath().path
+        let current = try files().filter {
+            $0.deletingLastPathComponent().deletingLastPathComponent().resolvingSymlinksInPath().path == root
+        }
+        if current != sharedFiles { invalidate(); sharedFiles = current }
     }
     public func load() throws -> [SyncEvent] {
         lock.lock(); defer { lock.unlock() }
@@ -280,13 +297,16 @@ public final class JSONEventStore: @unchecked Sendable {
                 } else { pending[event.id] = data; fresh.append(event) }
             }
             guard !fresh.isEmpty else { continue }
-            let data = try OpenFormat.encode(EventFile(events: fresh))
-            guard data.count <= 32_000_000 else { throw OpenFormat.failure("单次保存超过 32 MB，请分批操作") }
-            writes.append((data, fresh))
+            let groups = sharedDirectory == nil ? [fresh] : [EventFile(events: fresh).shareable.events, fresh.filter { $0.kind == .seed && $0.progress == nil }]
+            for group in groups where !group.isEmpty {
+                let data = try OpenFormat.encode(EventFile(events: group))
+                guard data.count <= 32_000_000 else { throw OpenFormat.failure("单次保存超过 32 MB，请分批操作") }
+                writes.append((data, group))
+            }
         }
         guard !writes.isEmpty else { return false }
         if !existing.isEmpty && !existing.contains(where: { $0.algorithm == FSRSScheduler.algorithm }) && writes.contains(where: { $0.1.contains(where: { $0.algorithm == FSRSScheduler.algorithm }) }) { _ = try createBackup(events: existing) }
-        if !existing.isEmpty && backupDay != Day.key() {
+        if sharedDirectory == nil && !existing.isEmpty && backupDay != Day.key() {
             backupDay = Day.key()
             let snapshot = existing, day = backupDay!
             EventWorkers.sync.async { [self] in
@@ -299,7 +319,8 @@ public final class JSONEventStore: @unchecked Sendable {
         }
         do {
             for (data, fresh) in writes {
-                let url = directory.appendingPathComponent("events/\(OpenFormat.digest(data)).json")
+                let root = EventFile(events: fresh).shareable.events.isEmpty ? directory : sharedDirectory ?? directory
+                let url = root.appendingPathComponent("events/\(OpenFormat.digest(data)).json")
                 try data.write(to: url, options: .atomic)
                 // Publish each successfully written transaction even if a later write fails.
                 let shared = EventFile(events: fresh).shareable
@@ -394,7 +415,7 @@ public extension JSONEventStore {
         let media = directory.appendingPathComponent("backups/" + name + ".media")
         if FileManager.default.fileExists(atPath: media.path) {
             for url in try FileManager.default.contentsOfDirectory(at: media, includingPropertiesForKeys: nil) where MediaStore.valid(url.lastPathComponent) {
-                try MediaStore.install(OpenFormat.read(url), id: url.lastPathComponent, directory: directory)
+                try MediaStore.install(OpenFormat.read(url), id: url.lastPathComponent, directory: sharedDirectory ?? directory)
             }
         }
         _ = try createBackup()
@@ -406,7 +427,7 @@ public extension JSONEventStore {
 
 public extension JSONEventStore {
     func backupMedia(name: String) throws {
-        let source = directory.appendingPathComponent("media"), target = directory.appendingPathComponent("backups/" + name + ".media")
+        let source = (sharedDirectory ?? directory).appendingPathComponent("media"), target = directory.appendingPathComponent("backups/" + name + ".media")
         guard FileManager.default.fileExists(atPath: source.path) else { return }
         try FileManager.default.createDirectory(at: target, withIntermediateDirectories: true)
         for url in try FileManager.default.contentsOfDirectory(at: source, includingPropertiesForKeys: nil) where MediaStore.valid(url.lastPathComponent) {

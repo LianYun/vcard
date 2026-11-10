@@ -124,8 +124,9 @@ final class CloudBridge {
     init(directory: URL) {
         self.directory = directory
         persistence = Persistence(directory: directory.appendingPathComponent("library"),
-                                  legacyURL: directory.appendingPathComponent("CloudLibrary.sqlite"), fixedICloud: true)
-
+                                  legacyURL: directory.appendingPathComponent("CloudLibrary.sqlite"), fixedICloud: true,
+                                  sharedDirectory: FileManager.default.fileExists(atPath: directory.appendingPathComponent("icloud-primary").path)
+                                      ? FolderSync.macCloudRoot.appendingPathComponent("NuciSync") : nil)
     }
 
     func prepare() async throws {
@@ -200,7 +201,7 @@ final class CloudBridge {
             }
         case "authorizeSync":
             let panel = NSOpenPanel(); panel.canChooseDirectories = true; panel.canChooseFiles = false; panel.allowsMultipleSelection = false
-            panel.directoryURL = FolderSync.macCloudRoot; panel.message = L("请选择 iCloud Drive 根目录下的 VibeWordSync-v1 文件夹")
+            panel.directoryURL = FolderSync.macCloudRoot; panel.message = L("请选择 iCloud Drive 根目录下的 NuciSync 文件夹")
             guard panel.runModal() == .OK, let url = panel.url else { return NSNull() }
             try await persistence.authorizeICloudFolder(url)
             await persistence.synchronize(fullCheck: true)
@@ -280,7 +281,7 @@ final class CloudBridge {
         case "media":
             let id = try decode("id", String.self)
             guard MediaStore.valid(id) else { throw OpenFormat.failure("附件标识无效") }
-            let data = try OpenFormat.read(store.directory.appendingPathComponent("media").appendingPathComponent(id))
+            let data = try OpenFormat.read((store.sharedDirectory ?? store.directory).appendingPathComponent("media").appendingPathComponent(id))
             guard OpenFormat.digest(data) == id.components(separatedBy: ".")[0] else { throw OpenFormat.failure("附件损坏") }
             return "data:" + MediaStore.mime(id) + ";base64," + data.base64EncodedString()
         case "pendingAnki":
@@ -322,7 +323,7 @@ final class CloudBridge {
             if offset == 0 {
                 // Copy immutable attachments before publishing any referring card events.
                 for url in try FileManager.default.contentsOfDirectory(at: stage.appendingPathComponent("media"), includingPropertiesForKeys: nil) {
-                    try MediaStore.install(OpenFormat.read(url), id: url.lastPathComponent, directory: store.directory)
+                    try MediaStore.install(OpenFormat.read(url), id: url.lastPathComponent, directory: store.sharedDirectory ?? store.directory)
                 }
                 let needed = Set(selectedCards.flatMap { incoming.deckAncestors($0.deckId ?? "default") })
                 var events: [SyncEvent] = []

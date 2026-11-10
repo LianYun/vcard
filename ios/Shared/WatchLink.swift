@@ -76,7 +76,7 @@ final class WatchLink: NSObject, ObservableObject, WCSessionDelegate {
     }
     private func updateStatus() {
         reachable = session?.isReachable == true
-        status = !installed ? "请在配对设备安装 Vibe Word" : reachable ? "已连接，可以同步" : "暂未连接，后台可用时同步"
+        status = !installed ? "请在配对设备安装 Nuci" : reachable ? "已连接，可以同步" : "暂未连接，后台可用时同步"
     }
     private func receive(_ message: [String: Any]) {
         if let kind = message["kind"] as? String, let data = message["data"] as? Data {
