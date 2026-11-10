@@ -3,10 +3,41 @@ import SQLite3
 import CoreData
 
 @main struct BridgeTests {
+    @MainActor static func testLibraryUpgrade(in home: URL) async throws {
+        let legacy = home.appendingPathComponent(".vword")
+        let destination = home.appendingPathComponent(".nuci")
+        let oldStore = try JSONEventStore(directory: legacy.appendingPathComponent("library"))
+        let card = Card(id: "upgrade-card", front: "word", back: "旧词")
+        var progress = SchedulingState(cardId: card.id)
+        progress.interval = 6
+        try oldStore.append([SyncEvent(kind: .add, card: card), SyncEvent(kind: .seed, progress: progress)])
+        let localFile = "migration-source"
+        let source = UUID().uuidString
+        try source.write(to: legacy.appendingPathComponent(localFile), atomically: true, encoding: .utf8)
+
+        let bridge = try CloudBridge(homeDirectory: home)
+        try await bridge.prepare()
+        precondition(bridge.persistence.snapshot.library.cards.map(\.id) == [card.id])
+        precondition(bridge.persistence.snapshot.library.progress[card.id]?.interval == 6)
+        let savedSource = try String(contentsOf: destination.appendingPathComponent(localFile), encoding: .utf8)
+        precondition(savedSource == source)
+        precondition(!FileManager.default.fileExists(atPath: legacy.path))
+
+        // A legacy directory recreated alongside the migrated store must not replace it.
+        try FileManager.default.createDirectory(at: legacy, withIntermediateDirectories: true)
+        let reopened = try CloudBridge(homeDirectory: home)
+        try await reopened.prepare()
+        precondition(reopened.persistence.snapshot.library.cards.map(\.id) == [card.id])
+        precondition(FileManager.default.fileExists(atPath: legacy.path))
+        print("PASS: macOS upgrade preserves the existing library and migration metadata")
+    }
+
     @MainActor static func main() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("vibe-cloud-test-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
+        try await testLibraryUpgrade(in: root.appendingPathComponent("upgrade-home"))
+        if CommandLine.arguments.contains("--library-upgrade-only") { return }
         var db: OpaquePointer?
         precondition(sqlite3_open(root.appendingPathComponent("vword.db").path, &db) == SQLITE_OK)
         let sql = """

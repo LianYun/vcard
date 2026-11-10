@@ -96,13 +96,32 @@ struct LocalAITaskStore {
 
 @MainActor
 final class CloudBridge {
-    static let shared = CloudBridge()
+    private static var instance: CloudBridge?
     let persistence: Persistence
     private let directory: URL
     private var migrated = false
 
-    init(directory: URL? = nil) {
-        let directory = directory ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".vword")
+    fileprivate static func shared() throws -> CloudBridge {
+        if let instance { return instance }
+        let bridge = try CloudBridge(homeDirectory: FileManager.default.homeDirectoryForCurrentUser)
+        instance = bridge
+        return bridge
+    }
+
+    convenience init(homeDirectory: URL) throws {
+        let directory = homeDirectory.appendingPathComponent(".nuci", isDirectory: true)
+        let legacy = homeDirectory.appendingPathComponent(".vword", isDirectory: true)
+        let files = FileManager.default
+        var isDirectory: ObjCBool = false
+        // Move the full library before Persistence creates or opens any files.
+        if !files.fileExists(atPath: directory.path),
+           files.fileExists(atPath: legacy.path, isDirectory: &isDirectory), isDirectory.boolValue {
+            try files.moveItem(at: legacy, to: directory)
+        }
+        self.init(directory: directory)
+    }
+
+    init(directory: URL) {
         self.directory = directory
         persistence = Persistence(directory: directory.appendingPathComponent("library"),
                                   legacyURL: directory.appendingPathComponent("CloudLibrary.sqlite"), fixedICloud: true)
@@ -544,7 +563,8 @@ public func vibeCloudRequest(_ request: UnsafePointer<CChar>) -> UnsafeMutablePo
     var response = "{}"
     Task { @MainActor in
         do {
-            let value = try await CloudBridge.shared.execute(data)
+            let bridge = try CloudBridge.shared()
+            let value = try await bridge.execute(data)
             response = String(decoding: try JSONSerialization.data(withJSONObject: ["value": value]), as: UTF8.self)
         } catch {
             response = String(decoding: (try? JSONSerialization.data(withJSONObject: ["error": error.localizedDescription])) ?? Data(), as: UTF8.self)
