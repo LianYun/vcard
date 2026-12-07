@@ -13,7 +13,7 @@ Mac 和 iPhone 使用同一套 JSON 事件存储，不再向 SQLite/Core Data �
 
 这里不使用 App 专属 iCloud 容器或 CloudKit entitlement。iPhone 通过系统文件选择器获得固定目录的访问权限，仍可使用 Personal Team 测试。Mac 不再依赖旧的目录授权书签；旧书签和旧目录文件保留，但不会作为新的可选路径。原来使用其他目录的设备需先同步旧版本中的待合并数据，再统一使用固定目录。
 
-Mac 资料库迁移为云端主存储后，事件和附件直接读写 `iCloud Drive/NuciSync/`。设备专用事件、AI 任务和导入暂存留在 `~/.nuci/`。该模式关闭日常自动快照，仍支持手动备份。要关闭同步，需先将资料库迁回本地。iPhone 使用 `Documents/Nuci/` 下的离线资料库，与 iCloud 合并。
+Mac 和 iPhone 均始终先打开本机离线资料库（Mac 在 `~/.nuci/library/`，iPhone 在 `Documents/Nuci/`），启动时不阻塞在 iCloud Drive 上；开启同步后在后台与 `iCloud Drive/NuciSync/` 合并事件、模型配置与附件，同步完成后再一次性更新应用状态。若 iCloud 中有未下载到本地的云端占位（`dataless` / `.icloud`）文件，后台同步会先合并本地已就绪文件并触发系统下载，待下载完成后在后续周期自动合入。历史残留的 `~/.nuci/icloud-primary` 标记不再用于启动直连云端，仅用于在缺少开关配置时保留同步开启状态。设备专用事件、AI 任务和导入暂存仍留在 `~/.nuci/`。
 
 iCloud Drive 决定文件上传与下载时间；“已写入同步目录”不代表另一台设备已经收到。iPhone 退出/被系统挂起后不保证继续合并，重新打开会重试。固定目录路径与授权恢复仍需真实双设备 iCloud 验收。
 

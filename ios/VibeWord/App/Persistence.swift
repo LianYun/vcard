@@ -27,14 +27,16 @@ final class Persistence: ObservableObject {
     private(set) var store: JSONEventStore?
     private var folderSync: FolderSync?
     private let fixedICloud: Bool
+    private let cloudRoot: URL?
     private(set) var syncing = false
     private(set) var lastSyncAt: Date?
     private var fullCheckWaiters: [CheckedContinuation<Void, Never>] = []
     private var timer: Timer?
     private var scheduled: Task<Void, Never>?
 
-    init(directory: URL? = nil, legacyURL: URL? = nil, fixedICloud: Bool = false, sharedDirectory: URL? = nil) {
+    init(directory: URL? = nil, legacyURL: URL? = nil, fixedICloud: Bool = false, sharedDirectory: URL? = nil, cloudRoot: URL? = nil) {
         self.fixedICloud = fixedICloud
+        self.cloudRoot = cloudRoot
         opening = Task { [weak self] in
             guard let self else { return }
             do {
@@ -89,7 +91,7 @@ final class Persistence: ObservableObject {
                 do {
                     folderSync = try await EventWorkers.run(on: EventWorkers.sync) {
                         #if os(macOS)
-                        return try FolderSync(directory: store.directory, fixedCloudRoot: fixedICloud ? FolderSync.macCloudRoot : nil)
+                        return try FolderSync(directory: store.directory, fixedCloudRoot: fixedICloud ? (cloudRoot ?? FolderSync.macCloudRoot) : nil)
                         #else
                         return try FolderSync(directory: store.directory, requiresFixedFolder: fixedICloud)
                         #endif
@@ -126,9 +128,12 @@ final class Persistence: ObservableObject {
         guard next.revision > snapshot.revision else { return }
         snapshot = next; onChange?()
     }
-    private func publishImported(_ next: StoreSnapshot) {
-        syncRevision = max(syncRevision, next.revision)
-        publish(next)
+    private func publishImported(_ next: StoreSnapshot, forceSyncBump: Bool = false) {
+        let changed = next.revision > snapshot.revision
+        let previousSync = syncRevision
+        syncRevision = forceSyncBump ? max(syncRevision + 1, next.revision) : max(syncRevision, next.revision)
+        if changed { snapshot = next }
+        if changed || syncRevision != previousSync { onChange?() }
     }
     func load() async throws -> [SyncEvent] { try await perform { try $0.load() } }
     @discardableResult func commit(_ make: @escaping (Library) throws -> [SyncEvent]) async throws -> CommitResult {
@@ -231,6 +236,7 @@ final class Persistence: ObservableObject {
     private func synchronizePass(fullCheck: Bool) async {
         guard let store, let folderSync, folderSync.isConnected else { return }
         let configurationRevision = folderSync.configurationRevision
+        var imported = false
         do {
             if let shared = store.sharedDirectory {
                 _ = try await EventWorkers.run(on: EventWorkers.sync) { try FolderSync.exchangeProviders(store.directory, shared) }
@@ -242,17 +248,28 @@ final class Persistence: ObservableObject {
                 syncStatus = "资料库存储在 iCloud Drive；iCloud 传输由系统处理"
                 return
             }
-            if fullCheck { _ = try await perform { $0.invalidate(); return try $0.load() }; syncRevision = snapshot.revision }
-            _ = try await folderSync.synchronizeInBackground(store, fullCheck: fullCheck, onImport: { [weak self] in self?.publishImported($0) })
-            publish(try await EventWorkers.run { try store.snapshot() })
+            if fullCheck { _ = try await perform { $0.invalidate(); return try $0.load() } }
+            let changed = try await folderSync.synchronizeInBackground(store, fullCheck: fullCheck, onImport: { _ in imported = true })
+            let next = try await EventWorkers.run { try store.snapshot() }
+            if changed || imported || fullCheck {
+                publishImported(next, forceSyncBump: changed || imported)
+            } else {
+                publish(next)
+            }
             guard folderSync.configurationRevision == configurationRevision else { return }
             lastSyncAt = Date()
             syncStatus = "文件已合并并写入同步目录；iCloud 传输由系统处理"
         } catch is CancellationError {
+            if imported, let next = try? await EventWorkers.run(on: EventWorkers.local, { try store.snapshot() }) {
+                publishImported(next, forceSyncBump: true)
+            }
             return
         } catch {
             // Import may have completed before a later upload/download failed.
-            if let next = try? await EventWorkers.run(on: EventWorkers.local, { try store.snapshot() }), next.revision > snapshot.revision { publishImported(next) }
+            if let next = try? await EventWorkers.run(on: EventWorkers.local, { try store.snapshot() }),
+               imported || next.revision > snapshot.revision {
+                publishImported(next, forceSyncBump: imported)
+            }
             guard folderSync.configurationRevision == configurationRevision else { return }
             syncStatus = "同步未完成：\(error.localizedDescription)"
         }

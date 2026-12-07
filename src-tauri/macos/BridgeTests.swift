@@ -409,6 +409,43 @@ import CoreData
         precondition(FolderSync.isPermissionError(NSError(domain: "wrapper", code: 1,
             userInfo: [NSUnderlyingErrorKey: NSError(domain: NSPOSIXErrorDomain, code: Int(EACCES))])))
         precondition(!FolderSync.isPermissionError(NSError(domain: NSCocoaErrorDomain, code: NSFileNoSuchFileError)))
+        precondition(FolderSync.isDatalessReadError(NSError(domain: NSPOSIXErrorDomain, code: Int(EDEADLK))))
+        precondition(FolderSync.isDatalessReadError(NSError(domain: NSCocoaErrorDomain, code: NSFileReadUnknownError,
+            userInfo: [NSUnderlyingErrorKey: NSError(domain: NSPOSIXErrorDomain, code: Int(EDEADLK))])))
+        precondition(!FolderSync.isDatalessReadError(NSError(domain: NSCocoaErrorDomain, code: NSFileNoSuchFileError)))
+        // Legacy icloud-primary installations open local-first and keep background iCloud sync enabled.
+        let primaryRoot = root.appendingPathComponent("legacy-primary")
+        let primaryCloud = root.appendingPathComponent("legacy-primary-cloud")
+        try FileManager.default.createDirectory(at: primaryRoot, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: primaryCloud, withIntermediateDirectories: true)
+        try Data().write(to: primaryRoot.appendingPathComponent("icloud-primary"))
+        let primaryBridge = CloudBridge(directory: primaryRoot, cloudRoot: primaryCloud)
+        try await primaryBridge.prepare()
+        precondition(primaryBridge.persistence.store?.sharedDirectory == nil, "Desktop startup must open local store first")
+        let primaryEnabled = try JSONDecoder().decode(Bool.self, from: Data(contentsOf: primaryRoot.appendingPathComponent("library/icloud-enabled.json")))
+        precondition(primaryEnabled == true, "Legacy icloud-primary must keep background iCloud sync enabled")
+        // Background sync publishes imported changes once after completion and stays quiet when unchanged.
+        let asyncLocal = root.appendingPathComponent("async-sync-local")
+        let asyncCloud = root.appendingPathComponent("async-sync-cloud")
+        let asyncSeed = root.appendingPathComponent("async-sync-seed")
+        try FileManager.default.createDirectory(at: asyncCloud, withIntermediateDirectories: true)
+        let seedStore = try JSONEventStore(directory: asyncSeed)
+        try seedStore.append([SyncEvent(kind: .add, card: Card(id: "bg-sync-card", front: "bg", back: "后台同步"))])
+        let seedSync = try FolderSync(directory: asyncSeed)
+        try seedSync.connect(asyncCloud)
+        try seedSync.synchronize(seedStore)
+        let asyncPersistence = Persistence(directory: asyncLocal)
+        try await asyncPersistence.open()
+        precondition(asyncPersistence.snapshot.library.cards.isEmpty)
+        var publishCount = 0
+        asyncPersistence.onChange = { publishCount += 1 }
+        try await asyncPersistence.connectFolder(asyncCloud)
+        await asyncPersistence.synchronize()
+        precondition(asyncPersistence.snapshot.library.cards.map(\.id) == ["bg-sync-card"])
+        precondition(asyncPersistence.syncRevision > 0 && publishCount == 1)
+        let syncedRevision = asyncPersistence.syncRevision
+        await asyncPersistence.synchronize()
+        precondition(asyncPersistence.syncRevision == syncedRevision && publishCount == 1)
         let fixedFolder = fixedRoot.appendingPathComponent("NuciSync", isDirectory: true)
         let deniedEvents = fixedFolder.appendingPathComponent("events")
         let beforeDeniedSync = try fixedStore.load()

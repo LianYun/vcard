@@ -2,6 +2,7 @@ import { createPortal } from 'react-dom'
 import { currentLanguage, localizedMessage, t } from '../lib/i18n'
 import { useEffect, useRef, useState } from 'react'
 import { authorizeCloudSync, loadCloudStatus, type CloudStatus } from '../lib/storage'
+import { IDLE_POLL_MS, observeCloudSyncStatus } from '../lib/cloudSyncRefresh'
 
 export function CloudSyncStatus({ onChange, visible, compactTarget }: { onChange: () => void; visible: boolean; compactTarget?: HTMLElement | null }) {
   const [status, setStatus] = useState<CloudStatus | null>(null)
@@ -18,16 +19,17 @@ export function CloudSyncStatus({ onChange, visible, compactTarget }: { onChange
   }, [visible])
   const revision = useRef<string>()
 
-  function applyStatus(next: CloudStatus | null) {
-    if (!next) return
+  function applyStatus(next: CloudStatus | null): number {
+    if (!next) return IDLE_POLL_MS
     setStatus(next)
     if (!next.enabled || next.needsAuthorization) setManualSyncAt(0)
-    const observed = JSON.stringify([next.syncRevision ?? next.revision, next.providerRevision])
-    if (revision.current !== undefined && observed !== revision.current) {
+    const decision = observeCloudSyncStatus(revision.current, next)
+    revision.current = decision.nextRevision
+    if (decision.shouldRefresh) {
       onChange()
       window.dispatchEvent(new Event('vibe-library-changed'))
     }
-    revision.current = observed
+    return decision.pollDelayMs
   }
 
   useEffect(() => {
@@ -35,15 +37,16 @@ export function CloudSyncStatus({ onChange, visible, compactTarget }: { onChange
     let timer: ReturnType<typeof setTimeout>
     async function poll() {
       const generation = action.current
+      let nextDelay = IDLE_POLL_MS
       try {
         const next = await loadCloudStatus()
         if (stopped || !next) return
         if (!inFlight.current && generation === action.current) {
-          applyStatus(next)
+          nextDelay = applyStatus(next)
           setError(null)
         }
       } catch (err) { if (!stopped && !inFlight.current && generation === action.current) setError(String(err)) }
-      if (!stopped) timer = setTimeout(poll, 5000)
+      if (!stopped) timer = setTimeout(poll, nextDelay)
     }
     void poll()
     return () => { stopped = true; clearTimeout(timer) }

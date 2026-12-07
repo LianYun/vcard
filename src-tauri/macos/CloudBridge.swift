@@ -121,12 +121,21 @@ final class CloudBridge {
         self.init(directory: directory)
     }
 
-    init(directory: URL) {
+    init(directory: URL, cloudRoot: URL? = nil) {
         self.directory = directory
-        persistence = Persistence(directory: directory.appendingPathComponent("library"),
+        let libraryDirectory = directory.appendingPathComponent("library", isDirectory: true)
+        // Always open the local library first and synchronize iCloud in the background.
+        // Preserve iCloud sync enablement for installations that previously used icloud-primary.
+        let legacyPrimary = directory.appendingPathComponent("icloud-primary")
+        let preference = libraryDirectory.appendingPathComponent("icloud-enabled.json")
+        if FileManager.default.fileExists(atPath: legacyPrimary.path),
+           !FileManager.default.fileExists(atPath: preference.path) {
+            try? FileManager.default.createDirectory(at: libraryDirectory, withIntermediateDirectories: true)
+            try? JSONEncoder().encode(true).write(to: preference, options: .atomic)
+        }
+        persistence = Persistence(directory: libraryDirectory,
                                   legacyURL: directory.appendingPathComponent("CloudLibrary.sqlite"), fixedICloud: true,
-                                  sharedDirectory: FileManager.default.fileExists(atPath: directory.appendingPathComponent("icloud-primary").path)
-                                      ? FolderSync.macCloudRoot.appendingPathComponent("NuciSync") : nil)
+                                  sharedDirectory: nil, cloudRoot: cloudRoot)
     }
 
     func prepare() async throws {

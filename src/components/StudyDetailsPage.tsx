@@ -22,9 +22,13 @@ export function StudyDetailsPage({page,onAhead,onExit,embedded=false,snapshot,lo
   useEffect(()=>{
     if (snapshot !== undefined) return
     let alive=true
-    Promise.all([allCards(),loadStudyData()]).then(([c,d])=>{if(alive){setCards(c);setData(d)}}).catch(e=>{if(alive)setError(String(e))})
+    const load=()=>{
+      Promise.all([allCards(),loadStudyData()]).then(([c,d])=>{if(alive){setCards(c);setData(d);setError('')}}).catch(e=>{if(alive)setError(String(e))})
+    }
+    load()
+    window.addEventListener('vibe-library-changed',load)
     if (!embedded) window.scrollTo(0,0)
-    return()=>{alive=false}
+    return()=>{alive=false;window.removeEventListener('vibe-library-changed',load)}
   },[embedded, snapshot])
   const today=todayKey()
   const matches=useMemo(() => page === 'ahead' && data ? aheadCards(cards,data.progress,data.controls,days) : [], [page,cards,data,days,today])

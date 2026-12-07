@@ -32,6 +32,14 @@ final class FolderSync: @unchecked Sendable {
         if error.domain == NSPOSIXErrorDomain && [Int(EACCES), Int(EPERM)].contains(error.code) { return true }
         return (error.userInfo[NSUnderlyingErrorKey] as? NSError).map { isPermissionError($0) } ?? false
     }
+    static func isDatalessReadError(_ error: Error) -> Bool {
+        let error = error as NSError
+        if error.domain == NSPOSIXErrorDomain && error.code == Int(EDEADLK) { return true }
+        return (error.userInfo[NSUnderlyingErrorKey] as? NSError).map { isDatalessReadError($0) } ?? false
+    }
+    private static func isNotDownloaded(_ url: URL) -> Bool {
+        (try? url.resourceValues(forKeys: [.ubiquitousItemDownloadingStatusKey]).ubiquitousItemDownloadingStatus) == .notDownloaded
+    }
     static func isFixedICloudFolder(_ url: URL) -> Bool {
         let url = url.standardizedFileURL
         return url.lastPathComponent == "NuciSync"
@@ -289,6 +297,7 @@ final class FolderSync: @unchecked Sendable {
         var pendingDownload = false
         var incoming: [[SyncEvent]] = []
         var checked: [String: Fingerprint] = [:]
+        var verified: Set<String> = []
         for url in remote {
             try cancellation.check()
             // iCloud placeholders are not complete JSON. Request download and retry later.
@@ -306,15 +315,25 @@ final class FolderSync: @unchecked Sendable {
             }
             let stamp = try fingerprint(url)
             if !fullCheck && fingerprints[url.lastPathComponent] == stamp { continue }
-            let events = try EventFile.decode(Self.readFile(url)).events
+            let raw: Data
+            do { raw = try Self.readFile(url) }
+            catch where Self.isDatalessReadError(error) {
+                try? FileManager.default.startDownloadingUbiquitousItem(at: url)
+                pendingDownload = true; continue
+            }
+            let events = try EventFile.decode(raw).events
             incoming.append(events)
             checked[url.lastPathComponent] = stamp
+            if OpenFormat.digest(raw) + ".json" == url.lastPathComponent {
+                verified.insert(url.lastPathComponent)
+            }
         }
-        return Incoming(root: root, batches: incoming, pending: pendingDownload, checked: checked)
+        return Incoming(root: root, batches: incoming, pending: pendingDownload, checked: checked, verified: verified)
     }
     private struct Incoming {
         let root: URL; let batches: [[SyncEvent]]; let pending: Bool
         let checked: [String: Fingerprint]
+        let verified: Set<String>
     }
     private func fingerprint(_ url: URL) throws -> Fingerprint {
         let v = try url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
@@ -326,31 +345,39 @@ final class FolderSync: @unchecked Sendable {
         return try finishExchange(directory: store.directory, exports: store.exportSnapshot(), incoming: incoming, fullCheck: true) || changed
     }
     static func exchangeProviders(_ local: URL, _ root: URL) throws -> Bool {
+        try exchangeProvidersWithStatus(local, root).changed
+    }
+    private static func exchangeProvidersWithStatus(_ local: URL, _ root: URL) throws -> (changed: Bool, pending: Bool) {
         ProviderCatalog.lock.lock(); defer { ProviderCatalog.lock.unlock() }
         let url = root.appendingPathComponent(ProviderCatalog.filename)
         let placeholder = root.appendingPathComponent("." + ProviderCatalog.filename + ".icloud")
-        if FileManager.default.fileExists(atPath: placeholder.path) {
+        if FileManager.default.fileExists(atPath: placeholder.path) || isNotDownloaded(url) {
             try FileManager.default.startDownloadingUbiquitousItem(at: url)
-            return false
+            return (false, true)
         }
         var coordinationError: NSError?
-        var result: Result<Bool, Error>?
+        var result: Result<(changed: Bool, pending: Bool), Error>?
         NSFileCoordinator().coordinate(writingItemAt: url, options: .forMerging, error: &coordinationError) { actual in
             result = Result {
                 let localRecord = try ProviderCatalog.read(local)
-                let remote = try ProviderCatalog.read(actual.deletingLastPathComponent())
+                let remote: ProviderCatalog.Revision?
+                do { remote = try ProviderCatalog.read(actual.deletingLastPathComponent()) }
+                catch where isDatalessReadError(error) {
+                    try? FileManager.default.startDownloadingUbiquitousItem(at: url)
+                    return (false, true)
+                }
                 if let remote, localRecord.map({ remote.newer(than: $0) }) ?? true {
                     try JSONEncoder().encode(remote).write(to: local.appendingPathComponent(ProviderCatalog.filename), options: .atomic)
-                    return true
+                    return (true, false)
                 }
                 if let localRecord, remote.map({ localRecord.newer(than: $0) }) ?? true {
                     try JSONEncoder().encode(localRecord).write(to: actual, options: .atomic)
                 }
-                return false
+                return (false, false)
             }
         }
         if let coordinationError { throw coordinationError }
-        return try result?.get() ?? false
+        return try result?.get() ?? (false, false)
     }
     private func finishExchange(directory: URL, exports: [ExportFile], incoming: Incoming, fullCheck: Bool) throws -> Bool {
         let start = Date(); defer { StoreMetrics.record("sync-write", since: start, count: exports.count) }
@@ -360,14 +387,30 @@ final class FolderSync: @unchecked Sendable {
         let granted = scope.startAccessingSecurityScopedResource()
         defer { if granted { scope.stopAccessingSecurityScopedResource() } }
         let eventsURL = root.appendingPathComponent("events")
-        var pendingDownload = incoming.pending, changed = try Self.exchangeProviders(directory, root)
+        let providers = try Self.exchangeProvidersWithStatus(directory, root)
+        var pendingDownload = incoming.pending || providers.pending, changed = providers.changed
         for file in exports {
             try cancellation.check()
             let destination = eventsURL.appendingPathComponent(file.name)
+            let placeholder = eventsURL.appendingPathComponent("." + file.name + ".icloud")
+            if FileManager.default.fileExists(atPath: placeholder.path) || Self.isNotDownloaded(destination) {
+                try FileManager.default.startDownloadingUbiquitousItem(at: destination)
+                pendingDownload = true; continue
+            }
             if FileManager.default.fileExists(atPath: destination.path) {
                 let stamp = try fingerprint(destination)
-                if !fullCheck && fingerprints[file.name] == stamp { continue }
-                guard try Self.readFile(destination) == file.data else { throw OpenFormat.failure("同步文件内容冲突，请保留文件并检查") }
+                if (!fullCheck && fingerprints[file.name] == stamp)
+                    || (incoming.verified.contains(file.name) && incoming.checked[file.name] == stamp) {
+                    fingerprints[file.name] = stamp
+                    continue
+                }
+                let existingData: Data
+                do { existingData = try Self.readFile(destination) }
+                catch where Self.isDatalessReadError(error) {
+                    try? FileManager.default.startDownloadingUbiquitousItem(at: destination)
+                    pendingDownload = true; continue
+                }
+                guard existingData == file.data else { throw OpenFormat.failure("同步文件内容冲突，请保留文件并检查") }
             } else { try Self.writeFile(file.data, to: destination) }
             fingerprints[file.name] = try fingerprint(destination)
         }
@@ -388,13 +431,20 @@ final class FolderSync: @unchecked Sendable {
             guard values.isSymbolicLink != true, values.isRegularFile == true else { throw OpenFormat.failure("附件文件无效") }
             if values.ubiquitousItemDownloadingStatus == .notDownloaded { try FileManager.default.startDownloadingUbiquitousItem(at: url); pendingDownload = true; continue }
             if !FileManager.default.fileExists(atPath: localMedia.appendingPathComponent(url.lastPathComponent).path) {
-                try MediaStore.install(Self.readFile(url), id: url.lastPathComponent, directory: directory); changed = true
+                do {
+                    try MediaStore.install(Self.readFile(url), id: url.lastPathComponent, directory: directory); changed = true
+                } catch where Self.isDatalessReadError(error) {
+                    try? FileManager.default.startDownloadingUbiquitousItem(at: url); pendingDownload = true
+                }
             }
         }
         for url in try FileManager.default.contentsOfDirectory(at: localMedia, includingPropertiesForKeys: nil) where MediaStore.valid(url.lastPathComponent) {
             try cancellation.check()
             let target = remoteMedia.appendingPathComponent(url.lastPathComponent)
-            if !FileManager.default.fileExists(atPath: target.path) { try Self.writeFile(OpenFormat.read(url), to: target) }
+            let placeholder = remoteMedia.appendingPathComponent("." + url.lastPathComponent + ".icloud")
+            if !FileManager.default.fileExists(atPath: target.path) && !FileManager.default.fileExists(atPath: placeholder.path) {
+                try Self.writeFile(OpenFormat.read(url), to: target)
+            }
         }
         if pendingDownload { throw OpenFormat.failure("部分 iCloud 文件正在下载，本地修改已导出；稍后重试") }
         permissionDenied = false

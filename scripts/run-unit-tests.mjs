@@ -20,6 +20,7 @@ const UNIT_TESTS = [
   'scripts/test-typed-generation.mjs',
   'scripts/test-document-import.mjs',
   'scripts/test-provider-storage.mjs',
+  'scripts/test-cloud-sync-refresh.mjs',
   'scripts/test-native-http.mjs',
   'scripts/test-mobile.mjs',
   'scripts/test-localization.mjs',
