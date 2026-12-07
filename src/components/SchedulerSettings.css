@@ -1,0 +1,364 @@
+.fsrs-heading {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+
+.fsrs-chip {
+  padding: 3px 9px;
+  border-radius: 6px;
+  background: var(--ui-soft);
+  color: var(--ui-muted);
+  font-size: 12px;
+  font-weight: 550;
+}
+
+.fsrs-chip.is-personal {
+  background: var(--ui-tint);
+  color: var(--ui-accent);
+}
+
+.fsrs-settings > .section-copy {
+  margin-top: -8px;
+}
+
+.fsrs-banner {
+  padding: 10px 12px;
+  border: 1px solid var(--ui-line);
+  border-radius: 8px;
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.fsrs-banner.is-error {
+  border-color: rgb(var(--red-200));
+  background: rgb(var(--red-50));
+  color: rgb(var(--red-700));
+}
+
+.fsrs-banner.is-success {
+  border-color: rgb(var(--emerald-200));
+  background: rgb(var(--emerald-50));
+  color: rgb(var(--emerald-700));
+}
+
+.fsrs-retention {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+  align-items: center;
+  gap: 16px 24px;
+  min-width: 0;
+  padding: 14px 16px;
+  border: 1px solid var(--ui-line);
+  border-radius: 10px;
+  background: var(--ui-tint);
+}
+
+.fsrs-retention-heading,
+.fsrs-retention-scale,
+.fsrs-retention-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+
+.fsrs-retention-heading {
+  font-weight: 650;
+}
+
+.fsrs-retention-heading output {
+  color: var(--ui-accent);
+  font-size: 1.875rem;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+
+.fsrs-retention-control input {
+  display: block;
+  width: 100%;
+  height: 32px;
+  margin-top: 6px;
+  accent-color: var(--ui-accent);
+}
+
+.fsrs-retention-scale {
+  align-items: flex-start;
+  color: var(--ui-muted);
+  font-size: 12px;
+}
+
+.fsrs-retention-scale span:last-child {
+  text-align: end;
+}
+
+.fsrs-retention-footer {
+  flex-wrap: wrap;
+  min-height: 32px;
+  margin-top: 4px;
+}
+
+.fsrs-timing {
+  padding-inline-start: 16px;
+  border-inline-start: 1px solid var(--ui-line);
+}
+
+.fsrs-timing strong {
+  font-size: 14px;
+}
+
+.fsrs-timing p {
+  max-width: 52ch;
+  margin-top: 4px;
+}
+
+/* Single unified Advanced Options collapsible module */
+.fsrs-advanced-panel {
+  border: 1px solid var(--ui-line);
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--ui-surface);
+}
+
+.fsrs-advanced-panel summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 48px;
+  padding: 12px 14px;
+  cursor: pointer;
+  list-style: none;
+  font-size: 14px;
+}
+
+.fsrs-advanced-panel summary::-webkit-details-marker {
+  display: none;
+}
+
+.fsrs-advanced-panel summary:hover {
+  background: var(--ui-soft);
+}
+
+.fsrs-advanced-panel summary:focus-visible {
+  outline: 2px solid var(--ui-accent);
+  outline-offset: -2px;
+}
+
+.fsrs-advanced-panel summary strong {
+  display: block;
+  font-size: 14px;
+}
+
+.fsrs-advanced-panel summary small {
+  display: block;
+  margin-top: 2px;
+  color: var(--ui-muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.fsrs-advanced-panel summary::after {
+  content: '';
+  flex: none;
+  width: 7px;
+  height: 7px;
+  margin-inline-end: 4px;
+  border: solid var(--ui-muted);
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(-45deg);
+  transition: transform 0.15s ease;
+}
+
+.fsrs-advanced-panel[open] summary::after {
+  transform: rotate(45deg);
+}
+
+.fsrs-advanced-body {
+  display: grid;
+  gap: 0;
+  border-top: 1px solid var(--ui-line);
+}
+
+.fsrs-subsection {
+  display: grid;
+  justify-items: stretch;
+  gap: 10px;
+  min-width: 0;
+  padding: 16px 14px;
+}
+
+.fsrs-subsection + .fsrs-subsection {
+  border-top: 1px solid var(--ui-line);
+}
+
+.fsrs-subsection-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+
+.fsrs-subsection-head h4 {
+  font-size: 14px;
+  font-weight: 650;
+  color: var(--ui-text);
+}
+
+.fsrs-subsection p,
+.fsrs-subsection small {
+  color: var(--ui-muted);
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.fsrs-subsection small {
+  display: block;
+  margin-top: 4px;
+  font-size: 12px;
+}
+
+.fsrs-fields {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  width: 100%;
+  gap: 12px;
+}
+
+.fsrs-fields label {
+  display: block;
+  font-size: 13px;
+  font-weight: 550;
+  color: var(--ui-text);
+}
+
+.fsrs-fields input {
+  display: block;
+  width: 100%;
+  margin-top: 6px;
+}
+
+.fsrs-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 24px;
+  padding: 12px;
+  border-radius: 8px;
+  background: var(--ui-soft);
+}
+
+.fsrs-counts dt {
+  color: var(--ui-muted);
+  font-size: 12px;
+}
+
+.fsrs-counts dd {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  color: var(--ui-text);
+  font-size: 16px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.fsrs-counts dd.is-ready {
+  color: var(--ui-accent);
+}
+
+.fsrs-counts dd .fsrs-target {
+  color: var(--ui-muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.fsrs-delta {
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: var(--ui-tint);
+  color: var(--ui-accent);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.fsrs-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+}
+
+.fsrs-progress {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px 12px;
+}
+
+.fsrs-progress progress {
+  width: min(70%, 280px);
+  accent-color: var(--ui-accent);
+}
+
+.fsrs-progress span {
+  color: var(--ui-muted);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.fsrs-result,
+.fsrs-forecast {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 8px;
+  background: var(--ui-soft);
+}
+
+.fsrs-result strong,
+.fsrs-forecast strong {
+  font-size: 13px;
+  color: var(--ui-text);
+}
+
+.fsrs-forecast .fsrs-counts {
+  padding: 4px 0 0;
+  background: transparent;
+}
+
+.fsrs-advanced-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  padding: 12px 14px;
+  border-top: 1px solid var(--ui-line);
+  background: var(--ui-soft);
+}
+
+.fsrs-advanced-footer p {
+  color: var(--ui-muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+@media (max-width: 760px) {
+  .fsrs-fields {
+    grid-template-columns: 1fr;
+  }
+
+  .fsrs-retention {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .fsrs-timing {
+    padding: 12px 0 0;
+    border-inline-start: 0;
+    border-top: 1px solid var(--ui-line);
+  }
+
+  .fsrs-advanced-footer {
+    align-items: flex-start;
+  }
+}

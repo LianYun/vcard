@@ -13,6 +13,7 @@
     "windows": [
       {
         "title": "Nuci",
+        "create": false,
         "hiddenTitle": true,
         "titleBarStyle": "Overlay",
         "trafficLightPosition": { "x": 26, "y": 26 },
@@ -30,6 +31,7 @@
   "bundle": {
     "active": true,
     "targets": "all",
+    "macOS": { "signingIdentity": "-" },
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",

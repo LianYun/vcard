@@ -5,6 +5,7 @@ import ts from 'typescript'
 import { webcrypto } from 'node:crypto'
 
 function load(file, deps) {
+  if (file === 'src/lib/llm.ts') deps['./modelRouter'] = load('src/lib/modelRouter.ts', { './android': deps['./android'], '@tauri-apps/api/core': {} })
   const module = { exports: {} }
   const code = ts.transpileModule(fs.readFileSync(file, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
   vm.runInNewContext(code, { module, exports: module.exports, require(name) { assert.ok(name in deps, name); return deps[name] }, crypto: webcrypto, AbortController, setTimeout, clearTimeout, console })
@@ -27,7 +28,7 @@ const api = load('src/lib/documentImport.ts', {
   react: { useSyncExternalStore() {} },
   './cardStore': { allCards: async () => [{ front: 'cue' }], acceptImportDraft: async () => { acceptCalls++ } },
   './storage': storage,
-  './llm': { ...llm, requestModel: async () => { candidatesCalls++; return JSON.stringify({ candidates: [{ word: 'cue', quote: 'A cue triggers a response.' }] }) },
+  './llm': { ...llm, requestModel: async (_messages, _config, _signal, validate) => { candidatesCalls++; return validate(JSON.stringify({ candidates: [{ word: 'cue', quote: 'A cue triggers a response.' }] })) },
     generateCardsFromMessages: async (...args) => { if (failGeneration) throw Error('temporary model failure'); return llm.generateCardsFromMessages(...args) } },
 })
 const source = { id: 'page-1', label: '第 1 页', text: 'A cue triggers a response.' }

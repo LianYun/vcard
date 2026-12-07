@@ -30,7 +30,10 @@ export function migrateState(state: SchedulingState, history: ReviewRecord[],c=D
   let previous=records[0].before.lastReviewedAt, lapses=0
   const e=engine(c)
   for(const r of records) {
-    if(r.before.lastReviewedAt!==previous) { memory=estimateMemory(r.before,c)??null;previous=r.before.lastReviewedAt }
+    if ((r.before.lastReviewedAt ?? null) !== (previous ?? null)) {
+      memory = estimateMemory(r.before, c) ?? null
+      previous = r.before.lastReviewedAt
+    }
     memory=e.next_state(memory,elapsedDays(previous,r.timestamp),rating(r.quality))
     if(r.quality<3&&r.before.phase==='review') lapses++
     previous=r.timestamp
@@ -103,7 +106,7 @@ export function optimizeParameters(history:ReviewRecord[],config:SchedulerConfig
     let sum=0,count=0
     for(const r of records) {
       const prior=states.get(r.cardId)
-      const m=prior?.time===r.before.lastReviewedAt?prior.memory:estimateMemory(r.before,c)??null
+      const m = prior != null && prior.time === r.before.lastReviewedAt ? prior.memory : estimateMemory(r.before, c) ?? null
       const elapsed=elapsedDays(r.before.lastReviewedAt,r.timestamp)
       if(m&&elapsed>0&&(r.timestamp>=cutoff)===validation) {
         const p=Math.max(.00001,Math.min(.99999,e.forgetting_curve(elapsed,m.stability)))

@@ -27,7 +27,9 @@ final class Persistence: ObservableObject {
     private(set) var store: JSONEventStore?
     private var folderSync: FolderSync?
     private let fixedICloud: Bool
-    private var syncing = false
+    private(set) var syncing = false
+    private(set) var lastSyncAt: Date?
+    private var fullCheckWaiters: [CheckedContinuation<Void, Never>] = []
     private var timer: Timer?
     private var scheduled: Task<Void, Never>?
 
@@ -155,7 +157,7 @@ final class Persistence: ObservableObject {
         }
         publish(result.snapshot); scheduleSync(); return result.events.count
     }
-    private func scheduleSync() {
+    func scheduleSync() {
         let first = firstDirtyAt ?? Date(); firstDirtyAt = first
         scheduled?.cancel()
         let delay = max(0, min(2, 10 - Date().timeIntervalSince(first)))
@@ -206,23 +208,37 @@ final class Persistence: ObservableObject {
     }
     func synchronize(fullCheck: Bool = false) async {
         guard ready else { return }
-        if syncing { pendingSync = true; pendingFullCheck = pendingFullCheck || fullCheck; return }
-        guard let store, let folderSync, folderSync.isConnected else { return }
-        syncing = true
-        defer {
-            syncing = false
-            if pendingSync {
-                let full = pendingFullCheck; pendingSync = false; pendingFullCheck = false
-                Task { [weak self] in await self?.synchronize(fullCheck: full) }
-            }
+        if syncing {
+            pendingSync = true
+            pendingFullCheck = pendingFullCheck || fullCheck
+            if fullCheck { await withCheckedContinuation { fullCheckWaiters.append($0) } }
+            return
         }
+        syncing = true
+        var full = fullCheck
+        repeat {
+            let waiters = fullCheckWaiters
+            fullCheckWaiters.removeAll()
+            pendingSync = false
+            pendingFullCheck = false
+            await synchronizePass(fullCheck: full)
+            waiters.forEach { $0.resume() }
+            full = pendingFullCheck
+        } while pendingSync
+        syncing = false
+    }
+
+    private func synchronizePass(fullCheck: Bool) async {
+        guard let store, let folderSync, folderSync.isConnected else { return }
         let configurationRevision = folderSync.configurationRevision
         do {
-            if store.sharedDirectory != nil {
+            if let shared = store.sharedDirectory {
+                _ = try await EventWorkers.run(on: EventWorkers.sync) { try FolderSync.exchangeProviders(store.directory, shared) }
                 publish(try await EventWorkers.run {
                     try store.refreshSharedFiles()
                     return try store.snapshot()
                 })
+                lastSyncAt = Date()
                 syncStatus = "资料库存储在 iCloud Drive；iCloud 传输由系统处理"
                 return
             }
@@ -230,6 +246,7 @@ final class Persistence: ObservableObject {
             _ = try await folderSync.synchronizeInBackground(store, fullCheck: fullCheck, onImport: { [weak self] in self?.publishImported($0) })
             publish(try await EventWorkers.run { try store.snapshot() })
             guard folderSync.configurationRevision == configurationRevision else { return }
+            lastSyncAt = Date()
             syncStatus = "文件已合并并写入同步目录；iCloud 传输由系统处理"
         } catch is CancellationError {
             return

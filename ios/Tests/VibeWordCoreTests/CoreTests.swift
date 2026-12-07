@@ -149,6 +149,25 @@ extension CoreTests {
         XCTAssertEqual(cards[1].front, "测试\n（提示：root）")
         XCTAssertEqual(cards[1].back, "test"); XCTAssertEqual(cards[1].example, "A test.")
     }
+    func testProviderFallbackSkipsModelsSharingRejectedKey() async throws {
+        let options = URLSessionConfiguration.ephemeral
+        options.protocolClasses = [MockAPI.self]
+        let session = URLSession(configuration: options)
+        defer { session.invalidateAndCancel(); MockAPI.handler = nil }
+        var first = APIConfig(); first.baseURL = "https://first.invalid"; first.apiKey = "first"; first.model = "a"
+        var sibling = first; sibling.model = "b"
+        var backup = first; backup.baseURL = "https://backup.invalid"; backup.apiKey = "second"; backup.model = "c"
+        let service = GenerationService(session: session, route: [("bad", first), ("bad", sibling), ("good", backup)])
+        MockAPI.handler = { request in
+            if request.url?.host == "first.invalid" { return (401, Data()) }
+            return (200, Data(#"{"choices":[{"message":{"content":"ok"}}]}"#.utf8))
+        }
+        let value = try await service.chat(first, system: "test", user: "test", temperature: 0)
+        let attempts = await service.trace.attempts
+        XCTAssertEqual(value, "ok")
+        XCTAssertEqual(attempts.map(\.model), ["a", "c"])
+        XCTAssertNil(attempts.last?.error)
+    }
     func testGenerationRejectsMalformedFields() async throws {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [MockAPI.self]
@@ -162,5 +181,35 @@ extension CoreTests {
             _ = try await GenerationService(session: session).generate(word: "test", config: config, image: APIConfig())
             XCTFail("Malformed response must not become cards")
         } catch { XCTAssertEqual(error.localizedDescription, "无法解析模型返回的 JSON，请重试") }
+    }
+}
+
+extension CoreTests {
+    func testTypedIdiomEvidenceAndImageFailure() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [MockAPI.self]
+        let session = URLSession(configuration: configuration)
+        defer { session.invalidateAndCancel(); MockAPI.handler = nil }
+        let path = try XCTUnwrap(Bundle.module.url(forResource: "card-generation-v2", withExtension: "json", subdirectory: "Fixtures"))
+        let samples = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: path)) as? [[String: Any]])
+        let sample = String(decoding: try JSONSerialization.data(withJSONObject: try XCTUnwrap(samples.first)), as: UTF8.self)
+        var calls: [String] = []
+        MockAPI.handler = { request in
+            let route = request.url!.path
+            calls.append(route)
+            if route.hasSuffix("/images/generations") { return (503, Data()) }
+            return (200, try JSONSerialization.data(withJSONObject: [
+                "choices": [["message": ["content": sample]]],
+            ]))
+        }
+        var config = APIConfig()
+        config.baseURL = "https://model.invalid/v1"; config.apiKey = "model-fixture"; config.model = "fixture"
+        let result = try await GenerationService(session: session).generateTyped(word: "rock the boat", selected: .phrase,
+            expected: nil, requirements: "", config: config, image: config)
+        XCTAssertEqual(calls, ["/v1/chat/completions", "/v1/images/generations"])
+        XCTAssertEqual(result.map(\.direction), ["enToCn", "cnToEn"])
+        XCTAssertEqual(result.first?.generation.imageFailed, true)
+        XCTAssertFalse(result.first?.card.back.contains("早期用例") == true)
+        XCTAssertFalse(result.first?.card.back.contains("![") == true)
     }
 }

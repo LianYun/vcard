@@ -29,11 +29,12 @@ body { -webkit-font-smoothing:antialiased; }
 .mac-main h2 { letter-spacing:-.6px; }
 .mac-app .app-surface { border-color:var(--ui-line);border-radius:12px;box-shadow:none; }
 .mac-app .app-field { border-color:var(--ui-line);border-radius:7px;background:var(--ui-surface);box-shadow:0 1px 2px #00000004; }
-.mac-app .btn-primary,.mac-app .btn-secondary,.mac-app .btn-danger,.mac-app .btn-ghost { border-radius:7px;min-height:32px;padding:6px 12px;font-size:13px; }
-.mac-app .btn-primary { background:rgb(var(--brand-600));color:#fff;box-shadow:inset 0 1px 0 #ffffff24,0 1px 2px #00000010; }
+.mac-app .btn-primary,.mac-app .btn-secondary,.mac-app .btn-danger,.mac-app .btn-ghost { border-radius:9px;min-height:40px;padding:8px 16px;font-size:14px;font-weight:550; }
+.mac-app .btn-primary { min-height:42px;padding:8px 20px;font-weight:600;background:rgb(var(--brand-600));color:#fff;box-shadow:inset 0 1px 0 #ffffff24,0 1px 3px #0002; }
 .mac-app .btn-primary:hover { filter:brightness(1.08); }
 .mac-app .btn-secondary { background:var(--ui-surface);border:1px solid var(--ui-line);color:var(--ui-text);box-shadow:0 1px 2px #00000008; }
 .mac-app .btn-secondary:hover { background:var(--ui-soft); }
+.mac-app .btn-ghost.text-xs,.mac-app .btn-secondary.text-xs,.mac-app .btn-danger.text-xs { min-height:32px;padding:5px 10px;font-size:12px;border-radius:7px; }
 .mac-app .study-hub { background:var(--ui-surface);padding:24px; }
 .mac-app .study-eyebrow { letter-spacing:0;font-weight:500; }
 .mac-app .study-start-button { min-height:42px;gap:10px;padding:7px 18px 7px 8px;border:0;border-radius:9px;background:rgb(var(--brand-600));font-size:14px;font-weight:600;box-shadow:0 1px 3px #0002; }
@@ -171,7 +172,10 @@ body { -webkit-font-smoothing:antialiased; }
 .mac-task-main .workspace-toolbar { flex-shrink:0; }
 .mac-main.mac-task-main { padding-bottom:16px; }
 .mac-app .task-list-header { padding:12px 14px; }
-.mac-app .task-list-header .task-filters { margin:10px 0; }
+.mac-app .task-list-header .task-filters { margin:10px 0; overflow-x:auto; scrollbar-width:none; }
+.mac-app .task-list-header .task-filters::-webkit-scrollbar { display:none; }
+.mac-app .task-list-header .task-filters button { flex:1 0 auto; display:inline-flex; align-items:center; justify-content:center; gap:3px; white-space:nowrap; min-height:34px; padding:6px 6px; font-size:12px; border-radius:6px; }
+.task-filter-count { font-size:10px; line-height:1; opacity:.75; font-variant-numeric:tabular-nums; }
 .mac-app .task-detail-header { padding:14px 20px 12px; }
 .mac-app .task-detail-header-tabs { padding-bottom:0; }
 .mac-app .task-detail-eyebrow { margin-bottom:4px; }
@@ -287,3 +291,44 @@ body:has(.mac-native-window) .card-editor-page .card-editor-header { min-height:
 }
 .add-workspace .import-drop { padding:24px;gap:12px; }
 .workspace-toolbar .settings-savebar>.btn-primary:disabled { background:var(--ui-soft);color:var(--ui-muted);border:1px solid var(--ui-line);opacity:1;box-shadow:none;filter:none; }
+
+/* UX Overhaul additions */
+.study-header-actions { display:flex; align-items:center; gap:6px; }
+.study-header-actions .is-marked { color:var(--ui-accent); font-weight:600; }
+.study-grade { min-height:66px; }
+.study-reveal-button { width:100%; height:66px; padding:9px 16px; border:1px solid transparent; border-radius:14px; display:inline-flex; align-items:center; justify-content:center; gap:10px; font-size:15px; font-weight:600; }
+.study-reveal-button kbd { padding:2px 7px; border-radius:6px; font-size:12px; font-weight:500; background:rgba(255,255,255,0.2); border:1px solid rgba(255,255,255,0.3); }
+@media (max-width: 639px) {
+  .study-grade { min-height:60px; }
+  .study-reveal-button { height:60px; }
+}
+.study-flip-hint { text-align:center; font-size:12px; color:var(--ui-muted); padding:10px 16px 14px; margin:0; border-top:1px dashed var(--ui-line); }
+.study-waiting-actions { display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:10px; margin-top:12px; }
+.ai-model-banner { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px; padding:12px 14px; border-radius:10px; border:1px solid var(--ui-line); background:var(--ui-soft); font-size:13px; color:var(--ui-text); }
+.inline-tag-create { display:inline-flex; align-items:center; gap:6px; flex-wrap:nowrap; }
+.inline-tag-create input { min-width:130px; max-width:180px; }
+.library-view-tabs { display:inline-flex; align-items:center; gap:4px; padding:4px; border-radius:10px; background:var(--ui-soft); border:1px solid var(--ui-line); }
+.library-view-tabs button { padding:6px 14px; border-radius:7px; font-size:13px; font-weight:550; color:var(--ui-muted); background:transparent; transition:background .15s, color .15s; }
+.library-view-tabs button.is-active { background:var(--ui-surface); color:var(--ui-text); box-shadow:0 1px 2px rgba(0,0,0,0.06); }
+.deck-selection-actions { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+.library-row-badges { display:inline-flex; align-items:center; gap:6px; margin-left:auto; flex-shrink:0; }
+.library-badge { font-size:11px; padding:2px 7px; border-radius:999px; background:var(--ui-soft); color:var(--ui-muted); border:1px solid var(--ui-line); max-width:140px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.library-badge.is-marked { color:var(--ui-accent); border-color:transparent; background:var(--ui-tint); }
+.library-badge.is-suspended { color:#b45309; background:#fef3c7; border-color:#fde68a; }
+.scope-inline-dialog { width:min(560px, calc(100vw - 32px)); }
+.study-hub-group { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+.study-hub-browse { margin-left:auto; display:flex; align-items:center; }
+.mac-app .study-browse-btn { border-style:dashed; color:var(--ui-muted); background:var(--ui-soft); box-shadow:none; }
+.mac-app .study-browse-btn:hover { color:var(--ui-text); background:var(--ui-tint); border-color:var(--ui-accent); }
+.mac-app .study-scope-label { display:inline-flex; align-items:center; gap:6px; }
+.study-scope-prefix { font-size:12px; color:var(--ui-muted); font-weight:500; }
+.study-scope-caret { font-size:12px; color:var(--ui-muted); line-height:1; }
+@media (max-width: 600px) {
+  .study-hub-group { width:100%; }
+  .study-hub-browse { margin-left:0; width:100%; }
+}
+.calendar-overview-body { display:flex; flex-direction:column; min-width:0; }
+.calendar-day-cards summary { cursor:pointer; font-size:13px; font-weight:550; color:var(--ui-accent); padding:4px 0; }
+.calendar-day-cards ul { margin-top:6px; display:flex; flex-direction:column; gap:4px; max-height:200px; overflow-y:auto; }
+.calendar-day-cards li { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:5px 8px; border-radius:6px; background:var(--ui-soft); font-size:12px; }
+.calendar-day-cards li span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }

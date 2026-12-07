@@ -70,7 +70,7 @@ jobs:
             **macOS**: download the `.dmg` (Apple Silicon).
             **Windows**: download the `.msi` installer.
 
-            > Builds are unsigned. macOS users may need to right-click → Open the first time.
+            > The macOS build uses an ad hoc signature. The Windows build is unsigned.
           releaseDraft: true
           prerelease: false
           args: --target ${{ matrix.target }}

@@ -5,7 +5,6 @@ import { normalizeTags } from '../lib/tags'
 import { useLibraryTags } from '../hooks/useLibraryTags'
 import { createLibraryTag, replaceLibraryTag } from '../lib/storage'
 import { localizedMessage, t } from '../lib/i18n'
-import { LibraryPageHeading } from './LibraryPageHeading'
 import './TagManager.css'
 
 function TagIcon() {
@@ -15,19 +14,19 @@ function TagIcon() {
   </svg>
 }
 
-export function TagManager({ cards, onBack, onBrowse, onChanged }: { cards: Card[]; onBack: () => void; onBrowse: (tag: string) => void; onChanged: () => void }) {
+export function TagManager({ cards, createRequest = 0, onBrowse, onChanged }: { cards: Card[]; createRequest?: number; onBack?: () => void; onBrowse: (tag: string) => void; onChanged: () => void }) {
   const [query, setQuery] = useState(''), [notice, setNotice] = useState('')
   const [creating, setCreating] = useState(false)
   const [edit, setEdit] = useState<{ tag: string; deleting: boolean } | null>(null)
+  useEffect(() => {
+    if (createRequest > 0) setCreating(true)
+  }, [createRequest])
   const counts = new Map<string, number>()
   for (const card of cards) for (const tag of normalizeTags(card.tags)) counts.set(tag, (counts.get(tag) ?? 0) + 1)
   const { tags, error } = useLibraryTags([...counts.keys()])
   const search = query.trim().toLocaleLowerCase()
   const visible = tags.filter(tag => tag.toLocaleLowerCase().includes(search))
-  return <section className="tag-manager" aria-labelledby="library-page-title">
-    <LibraryPageHeading title={t('管理标签')} description={t('创建和整理标签，添加或编辑卡片时可选择使用。')} icon={<TagIcon />}
-      back={<button className="btn-ghost" onClick={onBack}>‹ {t('返回卡片库')}</button>}
-      action={<button className="btn-primary" onClick={() => setCreating(true)}>＋ {t('创建标签')}</button>} />
+  return <section className="tag-manager" aria-label={t('标签')}>
     {error && <p role="alert">{localizedMessage(error)}</p>}
     {notice && <p role="status">{notice}</p>}
     <div className="tag-manager-list">

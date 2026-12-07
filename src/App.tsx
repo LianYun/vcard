@@ -78,7 +78,7 @@ export default function App() {
   function switchTab(next: Tab) {
     const leave = () => {
       if (next === 'help' && tab !== 'help') setHelpReturnTab(tab)
-      if (next === 'add') { setAddOpened(true); setAddDeck('default'); setAddRequest(v => v + 1) }
+      if (next === 'add') setAddOpened(true)
       setTab(next)
       layout.closeDrawer()
     }
@@ -120,12 +120,12 @@ export default function App() {
 
       {queueNotice && <div role="status" className="ai-submitted-notice">{t('已加入任务队列')}<button onClick={() => { setStudying(false); setQueueNotice(false); switchTab('tasks') }}>{t('查看任务队列')}</button><button aria-label={t('关闭')} onClick={() => setQueueNotice(false)}>×</button></div>}
       {sessionStarted && <div hidden={!studying}>
-        <StudyPage deckLabel={sessionDeck ? deckPath(sessionDeck, library.snapshot?.decks ?? []) : undefined} deckId={sessionDeck} key={JSON.stringify([sessionDeck,sessionScope,aheadDays,sessionVersion])} scope={sessionScope} exitLabel={sessionOrigin === 'decks' ? '返回牌组筛选' : sessionOrigin === 'library' ? '返回牌组' : sessionOrigin === 'tags' ? '返回标签筛选' : '返回我的卡片'} ahead={aheadDays} active={studying} onSessionChange={setCanResume} onExit={() => { setStudying(false); setTagStudy(sessionOrigin === 'tags'); setDeckStudy(sessionOrigin === 'decks'); setTab(sessionOrigin === 'library' ? 'library' : 'today'); if (sessionDeck && sessionOrigin === 'library') setDeckReturn(previous => ({ id: sessionDeck, revision: (previous?.revision ?? 0) + 1 })); bump() }} />
+        <StudyPage deckLabel={sessionDeck ? deckPath(sessionDeck, library.snapshot?.decks ?? []) : undefined} deckId={sessionDeck} key={JSON.stringify([sessionDeck,sessionScope,aheadDays,sessionVersion])} scope={sessionScope} exitLabel={sessionOrigin === 'decks' ? '返回牌组筛选' : sessionOrigin === 'library' ? '返回牌组' : sessionOrigin === 'tags' ? '返回标签筛选' : '返回今日练习'} ahead={aheadDays} active={studying} onSessionChange={setCanResume} onExit={() => { setStudying(false); setTagStudy(sessionOrigin === 'tags'); setDeckStudy(sessionOrigin === 'decks'); setTab(sessionOrigin === 'library' ? 'library' : 'today'); if (sessionDeck && sessionOrigin === 'library') setDeckReturn(previous => ({ id: sessionDeck, revision: (previous?.revision ?? 0) + 1 })); bump() }} />
       </div>}
       {studyDetails && <StudyDetailsPage page={studyDetails} onAhead={days=>{setStudyDetails(null);setSessionDeck(null);setAheadDays(days);setSessionScope(null);setSessionOrigin('cards');setSessionVersion(v=>v+1);setSessionStarted(true);setStudying(true)}} onExit={() => setStudyDetails(null)} />}
       {deckStudy && <DeckStudyPage value={deckSelection} onChange={setDeckSelection} onStart={id => { startStudy(null, 'decks'); setSessionDeck(id) }} source={library.snapshot} error={library.error} onExit={() => setDeckStudy(false)} />}
       {tagStudy && <TagStudyPage value={tagSelection ?? []} onChange={setTagSelection} onStart={scope => startStudy(scope, 'tags')} source={library.snapshot} error={library.error} onExit={() => setTagStudy(false)} />}
-      {browse && <BrowsePage cards={browse.cards} focused={browse.focused} onExit={() => setBrowse(null)} />}
+      {browse && <BrowsePage cards={browse.cards} decks={library.snapshot?.decks} focused={browse.focused} onExit={() => setBrowse(null)} />}
       <WorkspaceToolbarContext.Provider value={{ target: toolbar, breadcrumb, page: tab }}>
       <main ref={main} {...(layout.mobile && layout.drawer ? { inert: '' } : {})} hidden={studying || tagStudy || deckStudy || browse !== null || studyDetails !== null} className={`mac-main${tab === 'tasks' ? ' mac-task-main' : ''}`}>
         <header className={`workspace-toolbar${tab === 'add' ? ' workspace-toolbar-tabs' : ''}`} data-tauri-drag-region>
@@ -140,7 +140,7 @@ export default function App() {
           </div>
           <div ref={setToolbar} className="workspace-toolbar-controls" data-tauri-drag-region />
         </header>
-        {addOpened && <div hidden={tab !== 'add'}><AddPage cards={library.snapshot?.cards ?? []} onManage={view => { setManagementRequest(previous => ({ view, revision: (previous?.revision ?? 0) + 1 })); setTab('library') }} initialDeckId={addDeck} requestKey={addRequest} onViewTasks={() => switchTab('tasks')} onAdded={bump} onJumpToCard={jumpToCard} onViewCards={() => switchTab('library')} onHelp={() => switchTab('help')} /></div>}
+        {addOpened && <div hidden={tab !== 'add'}><AddPage cards={library.snapshot?.cards ?? []} onManage={view => { setManagementRequest(previous => ({ view, revision: (previous?.revision ?? 0) + 1 })); setTab('library') }} initialDeckId={addDeck} requestKey={addRequest} onViewTasks={() => switchTab('tasks')} onOpenModelSettings={() => { switchTab('settings'); requestAnimationFrame(() => document.getElementById('settings-models')?.scrollIntoView({ block: 'start' })) }} onAdded={bump} onJumpToCard={jumpToCard} onViewCards={() => switchTab('library')} onHelp={() => switchTab('help')} /></div>}
         <div hidden={tab !== 'today' && tab !== 'history' && tab !== 'library'}>
             <CardManager
               section={tab === 'today' || tab === 'history' ? tab : 'library'}
@@ -154,6 +154,7 @@ export default function App() {
               onDeckAdd={id => { setAddDeck(id); setAddRequest(v => v + 1); setAddOpened(true); setTab('add') }}
               onDeckStudy={id => { startStudy(null, "library"); setSessionDeck(id) }}
               onOpenDetails={setStudyDetails}
+              onAhead={days => { setStudyDetails(null); setSessionDeck(null); setAheadDays(days); setSessionScope(null); setSessionOrigin('cards'); setSessionVersion(v => v + 1); setSessionStarted(true); setStudying(true) }}
               refreshKey={refreshKey}
               onChanged={bump}
               canResume={canResume}

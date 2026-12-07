@@ -157,13 +157,27 @@ import CoreData
         let reopenedEvents = try await reopened.persistence.load()
         precondition(reopenedEvents.count == savedCount)
         precondition(Library(events: reopenedEvents).cards.count == 3)
-        // One settings commit includes all model fields and study preferences.
+        // Saving ordinary settings cannot emit another legacy credential-bearing event.
+        let priorLLM = Library(events: reopenedEvents).llm
+        let priorImageCount = reopenedEvents.filter { $0.kind == .imageConfig }.count
         _ = try await call("savePreferences", ["limit": 37, "enabled": false,
             "llm": ["baseURL": " https://example.invalid/v1 ", "apiKey": "fixture", "model": "draft", "supportsImages": true],
-            "image": ["baseURL": "", "apiKey": "", "model": ""]])
+            "image": NSNull()])
+        let imageCount = try await bridge.persistence.load().filter { $0.kind == .imageConfig }.count
+        precondition(imageCount == priorImageCount)
+        let statusBeforeCatalog = try await call("status", [:]) as! [String: Any]
         let preferences = Library(events: try await bridge.persistence.load())
-        precondition(preferences.newCardsPerDay == 37 && preferences.llm.model == "draft")
-        precondition(preferences.llm.baseURL == "https://example.invalid/v1" && preferences.llm.supportsImages == true)
+        precondition(preferences.newCardsPerDay == 37 && preferences.llm == priorLLM)
+        let catalog: [String: Any] = ["version": 2, "providers": [["id": "test", "kind": "api", "baseURL": "https://example.invalid", "enabled": true, "name": "Test"]],
+            "models": [["id": "m", "providerId": "test", "model": "draft", "supportsImages": true]], "order": ["m"]]
+        _ = try await call("saveProviderCatalog", ["catalog": catalog])
+        let statusAfterCatalog = try await call("status", [:]) as! [String: Any]
+        precondition(statusAfterCatalog["revision"] as? Int == statusBeforeCatalog["revision"] as? Int)
+        precondition(statusAfterCatalog["providerRevision"] as? String != statusBeforeCatalog["providerRevision"] as? String)
+        let savedCatalog = try await call("providerCatalog", [:]) as! [String: Any]
+        precondition(savedCatalog["order"] as? [String] == ["m"])
+        let snapshot = try Data(contentsOf: root.appendingPathComponent("library/" + ProviderCatalog.filename))
+        precondition(!String(decoding: snapshot, as: UTF8.self).contains("apiKey"))
         _ = try await call("saveSettings", ["limit": 37, "studyScope": ["work", "", "work"]])
         let scoped = CloudBridge(directory: root)
         let scopedSettings = try await scoped.execute(JSONSerialization.data(withJSONObject: ["command": "settings"])) as! [String: Any]
@@ -212,7 +226,19 @@ import CoreData
         try localSync.synchronize(bridge.persistence.store!)
         try peerSync.synchronize(peer)
         var peerLibrary = Library(events: try peer.load())
-        precondition(peerLibrary.cards.count == 3 && peerLibrary.llm.apiKey == "fixture")
+        precondition(peerLibrary.cards.count == 3 && peerLibrary.llm == priorLLM)
+        let synchronizedCatalog = try ProviderCatalog.read(peer.directory)
+        precondition(synchronizedCatalog?.catalog.order == ["m"])
+        precondition(synchronizedCatalog?.catalog.providers.first?.baseURL == "https://example.invalid")
+        let beforePeerCatalog = try await call("status", [:]) as! [String: Any]
+        var peerCatalog = synchronizedCatalog!.catalog
+        peerCatalog.providers[0].name = "Peer"
+        try peerCatalog.save(to: peer.directory)
+        try peerSync.synchronize(peer)
+        try localSync.synchronize(bridge.persistence.store!)
+        let afterPeerCatalog = try await call("status", [:]) as! [String: Any]
+        precondition(afterPeerCatalog["revision"] as? Int == beforePeerCatalog["revision"] as? Int)
+        precondition(afterPeerCatalog["providerRevision"] as? String != beforePeerCatalog["providerRevision"] as? String)
         // Existing local credentials are uploaded without needing to save them again.
         var config = APIConfig()
         config.baseURL = "https://peer.example.invalid/v1"
@@ -232,9 +258,18 @@ import CoreData
         precondition(merged.cards.first { $0.id == "phone" }?.back == "edited offline on peer")
         precondition(!merged.cards.contains { $0.id == "legacy" })
         precondition(merged.llm == config && merged.image == config)
+        // An upgraded peer's keyless image event leaves the legacy key available for local migration.
+        var keylessImage = config
+        keylessImage.apiKey = ""
+        keylessImage.imageProviders = ImageProviderCatalog(version: 2, providers: [], models: [], order: [], keys: [:])
+        var upgradedImage = SyncEvent(kind: .imageConfig, config: keylessImage)
+        upgradedImage.timestamp = imageEvent.timestamp + 1
+        try await bridge.persistence.append([upgradedImage])
+        let legacyImage = try await bridge.persistence.perform { try $0.legacyImageConfig() }
+        precondition(legacyImage == config)
         // Clearing a model configuration must propagate as well.
         var clear = SyncEvent(kind: .imageConfig, config: APIConfig())
-        clear.timestamp = imageEvent.timestamp + 1
+        clear.timestamp = upgradedImage.timestamp + 1
         try await bridge.persistence.append([clear])
         try localSync.synchronize(bridge.persistence.store!)
         try peerSync.synchronize(peer)

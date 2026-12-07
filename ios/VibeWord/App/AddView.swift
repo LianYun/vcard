@@ -8,6 +8,7 @@ struct AddView: View {
     @State private var targetDeckID = "default"
     let jump: (String) -> Void
     var onSettings: () -> Void = {}
+    @State private var cardType: StudyCardType?
     @State private var front = ""
     @State private var tagsText = ""
     @State private var feedback = ""
@@ -33,6 +34,7 @@ struct AddView: View {
             } header: { Text(L("学习内容")) }
             footer: { Text(L("每次提交一项内容，使用设置中的 AI 模型生成。")) }
             Section {
+                StudyCardTypePicker(selection: $cardType)
                 DeckPicker(selection: $targetDeckID)
                 TextField(L("标签（用逗号分隔，清空可移除）"), text: $tagsText).accessibilityIdentifier("add.tags")
                 if !availableTags.isEmpty {
@@ -44,14 +46,14 @@ struct AddView: View {
                 }
             } header: { Text(L("卡片归属")) }
             Section {
-                Label(L("将生成英→中、中→英两张草稿"), systemImage: "rectangle.on.rectangle")
+                Label(L("按考点生成一张或多张草稿"), systemImage: "rectangle.on.rectangle")
                     .font(.subheadline).foregroundStyle(.secondary)
                 Button(action: submit) {
                     HStack { Spacer(); Label(L(submitting ? "提交中…" : "生成卡片"), systemImage: "sparkles"); Spacer() }.padding(.vertical, 6)
                 }.buttonStyle(.borderedProminent)
-                    .disabled(submitting || word.isEmpty || !store.library.llm.isConfigured)
+                    .disabled(submitting || word.isEmpty)
                     .accessibilityIdentifier("add.generate")
-                if !store.library.llm.isConfigured {
+                if (try? store.providerCatalog().route().isEmpty) == true {
                     Text(L("请先在桌面端配置 AI 模型，并通过 iCloud 同步到此设备。")).font(.caption).foregroundStyle(.secondary)
                     Button(L("打开同步设置"), action: onSettings)
                 }
@@ -75,15 +77,28 @@ struct AddView: View {
     }
     private func submit() {
         guard !submitting else { return }
-        let submitted = word, deck = targetDeckID, tags = selectedTags
+        let submitted = word, deck = targetDeckID, tags = selectedTags, type = cardType
         submitting = true
         Task {
             defer { submitting = false }
             do {
-                try await store.enqueue(submitted, targetDeckId: deck, targetTags: tags)
+                try await store.enqueue(submitted, targetDeckId: deck, targetTags: tags, cardType: type)
                 feedback = L("已提交「{0}」，可继续添加内容。", submitted)
                 if word == submitted { front = ""; finishTextInput() }
             } catch { store.error = error.localizedDescription }
+        }
+    }
+}
+
+struct StudyCardTypePicker: View {
+    @Binding var selection: StudyCardType?
+
+    var body: some View {
+        Picker(L("卡片类型"), selection: $selection) {
+            Text(L("自动判断")).tag(nil as StudyCardType?)
+            ForEach(StudyCardType.allCases, id: \.self) { type in
+                Text(L(type.label)).tag(Optional(type))
+            }
         }
     }
 }

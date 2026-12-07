@@ -159,6 +159,11 @@ final class CloudBridge {
         try await prepare()
         let args = json["args"] as? [String: Any] ?? [:]
         switch command {
+        case "saveProviderCatalog":
+            let directory = directory
+            let result = try await persistence.perform { try Self.executeLocal(command: command, args: args, directory: directory, store: $0) }
+            persistence.scheduleSync()
+            return result
         case "savePreferences":
             let limit = args["limit"] as? Int ?? -1
             guard (0...100).contains(limit), let enabled = args["enabled"] as? Bool else { throw OpenFormat.failure("学习设置无效") }
@@ -205,19 +210,24 @@ final class CloudBridge {
             guard panel.runModal() == .OK, let url = panel.url else { return NSNull() }
             try await persistence.authorizeICloudFolder(url)
             await persistence.synchronize(fullCheck: true)
-            return status()
+            return try await status()
         case "status", "check":
             if command == "check" { await persistence.synchronize(fullCheck: true) }
-            return status()
+            return try await status()
         default:
             let directory = directory
             return try await persistence.perform { try Self.executeLocal(command: command, args: args, directory: directory, store: $0) }
         }
         return NSNull()
     }
-    private func status() -> [String: Any] {
-        ["enabled": persistence.iCloudEnabled, "revision": persistence.snapshot.revision, "syncRevision": persistence.syncRevision,
-         "needsAuthorization": persistence.needsICloudAuthorization,
+    private func status() async throws -> [String: Any] {
+        guard let directory = persistence.store?.directory else { throw OpenFormat.failure("数据尚未就绪") }
+        let providerRevision = try await EventWorkers.run {
+            try ProviderCatalog.read(directory).map { "\($0.revision):\($0.device)" } ?? ""
+        }
+        return ["providerRevision": providerRevision, "enabled": persistence.iCloudEnabled, "revision": persistence.snapshot.revision, "syncRevision": persistence.syncRevision,
+         "needsAuthorization": persistence.needsICloudAuthorization, "syncing": persistence.syncing,
+         "lastSyncAt": (persistence.lastSyncAt?.timeIntervalSince1970 ?? 0) * 1000,
          "message": persistence.syncStatus, "folder": persistence.folderName ?? ""]
     }
     // Only format validation falls back to AI; persistence/conflict errors must surface.
@@ -414,6 +424,9 @@ final class CloudBridge {
         case "meta": return ["newCardsDate": Day.key(), "newCardsIssued": library.issued[Day.key()]?.count ?? 0]
         case "llm": return try encode(library.llm)
         case "image": return try encode(library.image)
+        case "legacyImage":
+            if let legacy = try store.legacyImageConfig() { return try encode(legacy) }
+            return NSNull()
         case "stats":
             let from = try decode("from", String.self), to = try decode("to", String.self)
             return library.stats.keys.sorted().filter { $0 >= from && $0 <= to }.map {
@@ -543,11 +556,20 @@ final class CloudBridge {
             let events = library.issueEvents(ids)
             try append(events)
             return events.compactMap(\.cardId)
-        case "saveSettings": try append([studyConfig(try decode("limit", Int.self))])
+        case "saveSettings": try append([try studyConfig(decode("limit", Int.self))])
+        case "providerCatalog":
+            if let record = try ProviderCatalog.read(store.directory) { return try encode(record.catalog) }
+            return NSNull()
+        case "saveProviderCatalog":
+            try decode("catalog", ProviderCatalog.self).save(to: store.directory)
         case "saveLLM", "saveImage":
             try append([SyncEvent(kind: command == "saveLLM" ? .llmConfig : .imageConfig, config: try decode("config", APIConfig.self))])
         case "savePreferences":
-            try append([studyConfig(try decode("limit", Int.self)), SyncEvent(kind: .llmConfig, config: try decode("llm", APIConfig.self).trimmed()), SyncEvent(kind: .imageConfig, config: try decode("image", APIConfig.self).trimmed())])
+            var events = [try studyConfig(decode("limit", Int.self))]
+            if let image = args["image"], !(image is NSNull) {
+                events.append(SyncEvent(kind: .imageConfig, config: try decode("image", APIConfig.self).trimmed()))
+            }
+            try append(events)
         default: throw LegacyImport.failure("不支持的存储操作")
         }
         return NSNull()

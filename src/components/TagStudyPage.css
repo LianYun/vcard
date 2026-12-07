@@ -1,0 +1,110 @@
+.scope-study-card {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  padding: 24px;
+}
+
+.scope-study-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.scope-study-picker .tag-options {
+  max-height: clamp(16rem, calc(100dvh - 420px), 32rem);
+}
+
+.scope-study-picker .tag-option {
+  padding: 8px 12px;
+  border: 1px solid var(--ui-line);
+  border-radius: 10px;
+  background: var(--ui-surface);
+  font-size: 13px;
+  transition: background .15s, border-color .15s;
+}
+
+.scope-study-picker .tag-option:hover {
+  background: var(--ui-soft);
+}
+
+.scope-study-picker .tag-option:has(input:checked) {
+  border-color: var(--ui-accent);
+  background: var(--ui-tint);
+  color: var(--ui-accent);
+}
+
+.scope-study-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.scope-study-metrics > div {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--ui-soft);
+}
+
+.scope-study-metrics dt {
+  font-size: 12px;
+  color: var(--ui-muted);
+}
+
+.scope-study-metrics dd {
+  order: -1;
+  font-size: 22px;
+  font-weight: 650;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+  color: var(--ui-text);
+}
+
+.scope-study-metrics > div.is-accent dd {
+  color: var(--ui-accent);
+}
+
+.scope-study-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding-top: 18px;
+  border-top: 1px solid var(--ui-line);
+}
+
+.scope-study-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.scope-study-summary strong {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--ui-text);
+}
+
+.scope-study-start {
+  flex-shrink: 0;
+}
+
+@media (max-width: 639px) {
+  .scope-study-card {
+    padding: 18px;
+    gap: 16px;
+  }
+
+  .scope-study-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .scope-study-start {
+    width: 100%;
+  }
+}

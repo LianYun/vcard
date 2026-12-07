@@ -39,15 +39,16 @@ interface Props {
   onFlipChange: (flipped: boolean) => void
   disabled?: boolean
   showSideLabel?: boolean
+  showFlipHint?: boolean
 }
 
-export function CardView({ card, flipped, onFlipChange, disabled, showSideLabel }: Props) {
+export function CardView({ card, flipped, onFlipChange, disabled, showSideLabel, showFlipHint = false }: Props) {
   return <article className={`app-surface study-card study-flip-card ${flipped ? 'is-back' : 'is-front'}`} tabIndex={disabled ? -1 : 0} aria-label={flipped ? t('背面 · 答案') : t('正面 · 题目')}
     onKeyDown={event => { if (event.target === event.currentTarget && event.key === 'Enter' && !event.repeat && !disabled) { event.preventDefault(); onFlipChange(!flipped) } }} onClick={(event) => {
     if (disabled || (event.target as HTMLElement).closest('button, a, input, textarea, select, [contenteditable], audio, video') || window.getSelection()?.toString()) return
     onFlipChange(!flipped)
   }}>
     <div className="study-visible-face"><CardFace card={card} back={flipped} showSideLabel={showSideLabel} /></div>
-
+    {showFlipHint && !flipped && <p className="study-flip-hint" aria-hidden="true">{t('点击卡片或按空格显示答案')}</p>}
   </article>
 }

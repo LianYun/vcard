@@ -373,12 +373,14 @@ struct RegenerateCardView: View {
     let card: Card
     let onSaved: () -> Void
     @State private var requirements = ""
+    @State private var cardType: StudyCardType?
     @State private var saving = false
     @State private var error: String?
     var body: some View {
         NavigationStack {
             Form {
                 Section(L("当前卡片 · 正面")) { MarkdownView(content: card.front) }
+                StudyCardTypePicker(selection: $cardType)
                 Section(L("你的要求（选填）")) { TextField(L("生成要求"), text: $requirements, axis: .vertical).lineLimit(4...8).accessibilityIdentifier("regenerate.requirements") }
                 Section { Text(L("生成任务将在后台执行，请到任务队列审核后确认替换。")) }
                 if let error { Section { Text(localizedMessage(error)).foregroundStyle(.red) } }
@@ -388,7 +390,7 @@ struct RegenerateCardView: View {
                 ToolbarItem(placement: .confirmationAction) { Button(L("提交任务")) {
                     guard !saving else { return }; saving = true
                     Task {
-                        do { try await store.enqueueReplacement(card, requirements: requirements); dismiss() }
+                        do { try await store.enqueueReplacement(card, requirements: requirements, cardType: cardType); dismiss() }
                         catch { self.error = error.localizedDescription; saving = false }
                     }
                 }.disabled(saving).accessibilityIdentifier("regenerate.generate") }

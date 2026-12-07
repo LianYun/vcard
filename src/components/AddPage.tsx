@@ -19,12 +19,12 @@ const modes = [
 ] as const
 type AddMode = typeof modes[number]['id']
 
-export function AddPage({ initialDeckId = 'default', requestKey, onAdded, onJumpToCard, onViewCards, onHelp, onViewTasks, cards, onManage }: { cards: Card[]; onManage: (view: 'decks' | 'tags') => void; initialDeckId?: string; requestKey?: number; onAdded: () => void; onJumpToCard: (id: string) => void; onViewCards: () => void; onHelp: () => void; onViewTasks: () => void }) {
+export function AddPage({ initialDeckId = 'default', requestKey, onAdded, onJumpToCard, onViewCards, onHelp, onViewTasks, onOpenModelSettings, cards, onManage }: { cards: Card[]; onManage: (view: 'decks' | 'tags') => void; initialDeckId?: string; requestKey?: number; onAdded: () => void; onJumpToCard: (id: string) => void; onViewCards: () => void; onHelp: () => void; onViewTasks: () => void; onOpenModelSettings?: () => void }) {
   const [tags, setTags] = useState<string[]>([])
   const { tags: libraryTags } = useLibraryTags(cards.flatMap(card => normalizeTags(card.tags)))
   const availableTags = libraryTags.filter(tag => !tags.includes(tag))
   const [deckId, setDeckId] = useState(initialDeckId)
-  useEffect(() => setDeckId(initialDeckId), [initialDeckId, requestKey])
+  useEffect(() => { setDeckId(initialDeckId); setMode('card') }, [initialDeckId, requestKey])
   const [mode, setMode] = useState<AddMode>('card')
   const [opened, setOpened] = useState<Partial<Record<AddMode, boolean>>>({ card: true, ai: true })
   const id = useId()
@@ -63,7 +63,7 @@ export function AddPage({ initialDeckId = 'default', requestKey, onAdded, onJump
       aria-labelledby={`${id}-tab-${item.id}`} hidden={mode !== item.id} className="add-panel" tabIndex={0}>
       {opened[item.id] && <>
         {item.id === 'card' && <AddCardForm cards={cards} onManage={onManage} initialTags={tags} initialDeckId={deckId} onAdded={onAdded} />}
-        {item.id === 'ai' && <AIGenerateForm targetTags={tags} targetDeckId={deckId} onViewTasks={onViewTasks} onAdded={onAdded} onJumpToCard={onJumpToCard} />}
+        {item.id === 'ai' && <AIGenerateForm targetTags={tags} targetDeckId={deckId} onViewTasks={onViewTasks} onOpenModelSettings={onOpenModelSettings} onAdded={onAdded} onJumpToCard={onJumpToCard} />}
         {item.id === 'anki' && <AnkiImport initialDeckId={initialDeckId === 'default' ? '' : initialDeckId} onChanged={onAdded} />}
         {item.id === 'document' && <>
           <div className="add-help-row"><button type="button" onClick={onHelp} className="add-help">{t('帮助与导入格式')} <span aria-hidden="true">↗</span></button></div>

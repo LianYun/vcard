@@ -60,7 +60,7 @@ export function CardEditor({ request, onClose, embedded = false, targetDeckId, o
   const card = cards[index]
   const dirty = JSON.stringify(cards) !== JSON.stringify(original) || JSON.stringify(fields) !== JSON.stringify(initialFields)
   const title = request.kind === 'draft' ? '编辑草稿' : request.kind === 'create' ? '创建卡片' : request.kind === 'import' ? '编辑导入草稿' : request.kind === 'proposal' ? '编辑新版本' : '编辑卡片'
-  const label = request.kind === 'draft' ? '保存草稿' : request.kind === 'create' ? '创建卡片' : request.kind === 'import' ? '保存草稿' : request.kind === 'proposal' ? '保存并替换' : card?.anki ? '保存笔记及卡片变化' : '保存修改'
+  const label = request.kind === 'draft' ? '保存草稿' : request.kind === 'create' ? '保存卡片' : request.kind === 'import' ? '保存草稿' : request.kind === 'proposal' ? '保存并替换' : card?.anki ? '保存笔记及卡片变化' : '保存修改'
   useEffect(() => {
     const previous = document.activeElement as HTMLElement | null
     if (!embedded) dialog.current?.showModal()

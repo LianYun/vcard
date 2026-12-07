@@ -1,110 +1,56 @@
-# Repository agent instructions
+# Repository Agent Instructions
 
-This file provides guidance to Codex and Claude Code when working with code in this repository.
+This file is the entry map for AI coding agents working in `vibe-word` (Nuci). Keep it concise and factual; detailed specifications live in `docs/` and `docs/specs/`.
 
 ## Commands
 
 ```bash
-npm install        # install deps
-npm run dev        # dev server at http://localhost:5173
-npm run build      # tsc -b (typecheck) then vite build
-npm run typecheck  # tsc -b --noEmit (typecheck only, fast)
-npm run preview    # preview the production build
-npm run lint       # eslint (no config yet; script exists for later)
-npm run tauri:dev  # launch as desktop app (dev mode, hot reload)
-npm run tauri:build # build .dmg/.app installer (production)
+npm install           # install dependencies
+npm run dev           # web dev server at http://localhost:5173
+npm run typecheck     # tsc -b --noEmit (strict TS, noUnusedLocals/Parameters)
+npm run lint          # eslint . (TS + React Hooks rules on src/)
+npm run test:unit     # run all 20 pure-Node unit tests (including localization check)
+npm run build         # tsc -b && vite build
+npm run check         # typecheck + lint + test:unit + build (run before finishing any task)
+npm run tauri:dev     # macOS desktop app (dev mode)
+npm run tauri:build   # production .dmg/.app bundle
 ```
 
-Tauri requires Rust (`rustup`). The Rust project lives in `src-tauri/`;
-`src-tauri/target/` is gitignored (large compilation output).
+## Architecture Overview
 
-There is no test runner configured yet. `src/lib/sm2.ts` and `src/lib/scheduler.ts`
-are written as pure functions specifically so tests can be added later (vitest fits).
+Multi-platform spaced-repetition flashcard app (**Web / Tauri macOS** in `src/` + `src-tauri/`, **iOS / WatchOS** in `ios/`, **Android** in `android/`). No backend server; local-first persistence with optional iCloud Drive file sync.
 
-## Architecture
+### Core Modules (`src/`)
+- **Workspace Shell** (`src/App.tsx`, `src/components/WorkspaceNavigation.tsx`):
+  - Primary pages: `today` (`TodayPage`), `history` (`StudyCalendar` via `StudyDetailsPage`), `library` (`LibraryPage`), `add` (`AddPage`), `tasks` (`TaskQueuePage`), `settings` (`SettingsPanel`).
+  - Focused full-screen modes: `StudyPage` (graded review), `BrowsePage` (ungraded browsing), `DeckStudyPage` / `TagStudyPage`, `StudyDetailsPage` (`ahead`).
+- **Scheduling & Study** (`src/lib/fsrs.ts`, `src/lib/sm2.ts`, `src/lib/study.ts`, `src/hooks/useReviewQueue.ts`):
+  - FSRS-6 scheduling with configurable target retention, learning/relearning steps, and local Web Worker optimization (`fsrs.worker.ts`).
+  - Whole-day date keys (`YYYY-MM-DD`, local time) via `src/lib/date.ts` — never mix raw `Date` math with day keys.
+- **Storage Layer** (`src/lib/storage.ts` & `src/lib/storage/*`):
+  - Single persistence gateway abstracting Tauri/iCloud native storage and browser `localStorage`.
+  - **Never read/write `localStorage` or Tauri `invoke` directly from UI components** — add/extend functions in the storage layer.
+- **AI Generation & Routing** (`src/lib/providers.ts`, `src/lib/modelRouter.ts`, `src/lib/llm.ts`, `src/lib/typedGeneration.ts`, `src/lib/generationQueue.ts`):
+  - Multi-provider text & image model routing, background generation queue, document import extraction, and card regeneration.
+  - All AI drafts require user review/confirmation in `TaskQueuePage` before entering the card library.
+- **Localization** (`src/lib/i18n.ts`, `src/locales/en.json`):
+  - Source UI strings are Simplified Chinese (`t('...')`). Every new/edited `t('...')` key **must** have a matching entry in `src/locales/en.json`.
 
-Single-page React app, no backend. App state is stored locally: Tauri uses SQLite,
-and browser mode falls back to `localStorage`. Data flow:
+## Non-Negotiable Guardrails
 
-```
-CustomCards ─── allCards() ──┬── scheduler.schedule() ──→ today's queue
-Progress ────────────────────┘   (due reviews + new cards)
-                                                                    │
-                              useReviewQueue ── review(button) ── SM-2 grade ── write progress + meta
-```
+1. **Always run `npm run check`** after code changes and before claiming completion.
+2. **Respect strict TypeScript** (`noUnusedLocals`, `noUnusedParameters`) — remove unused imports/vars immediately.
+3. **Preserve cross-platform data compatibility**: Card, Deck, StudyScope, Progress, and iCloud sync payloads are shared with Rust (`src-tauri/`) and Swift (`ios/`). Do not change persisted field names or semantics without updating the contract docs in `docs/specs/`.
+4. **Follow UX mental model boundaries** (see `docs/UX-REVIEW-AND-DESIGN-GUIDELINES.md`):
+   - Keep "正式学习/复习" (updates FSRS progress & daily budget) strictly distinct from "自由浏览" (ungraded, no progress changes).
+   - Keep lightweight actions in-place (inline tag creation, inline scope dialog) rather than forcing page jumps.
+5. **CSS discipline**: Design tokens belong in `src/theme.css`; component-specific styles belong in colocated `src/components/*.css` files rather than growing `src/index.css` or `src/mac.css` unnecessarily.
 
-### One source of cards, one progress map
+## Documentation & Spec Map
 
-- **Custom cards** (`src/lib/cardStore.ts`): user-created, editable, deletable.
-  Ids prefixed `custom:`.
-- **Progress** (per-card scheduling state, `vibe-word:progress:v1`) is **independent of
-  card storage** — keyed by `cardId`. Deleting a card must also delete its progress entry,
-  or the id lingers in scheduling.
-
-`cardStore.allCards()` returns the user-created `Card[]`; everything downstream only sees
-that unified card list.
-
-### Storage layer (`src/lib/storage.ts`)
-
-All local persistence access goes through one file. In browser mode, keys are namespaced
-and versioned (`:v1` suffix), with try/catch on parse and light validation. **Do not
-read/write localStorage from components directly** — add/extend functions here. Keys:
-`cards`, `progress`, `settings`, `meta`, `llmConfig`. `meta` tracks how many new cards were
-issued today (resets when the date key rolls over). `llmConfig` stores the user's
-OpenAI-compatible API credentials (baseURL, apiKey, model).
-
-### SM-2 algorithm (`src/lib/sm2.ts`)
-
-Pure functions, no side effects:
-- `grade(prevState, quality)` → next `SchedulingState`. q<3 resets reps & interval to 1;
-  q≥3 advances reps with intervals 1/6/round(prev·ease).
-- `initialState(cardId)` for never-seen cards (`ease=2.5, interval=0, reps=0, due=today`).
-- UI button → quality mapping lives in `GRADE_BY_BUTTON`
-  (`again=1, hard=3, good=4, easy=5`).
-
-Date math is whole-day granularity, YYYY-MM-DD in **local** time (`src/lib/date.ts`) —
-never mix raw `Date` arithmetic with these keys.
-
-### Scheduler (`src/lib/scheduler.ts`)
-
-Pure w.r.t. its inputs — does not touch localStorage. Returns due reviews (most-overdue
-first) + new cards (capped by `settings.newCardsPerDay` minus what `meta` shows was
-already issued today). The counter reset-on-new-day is computed from `meta.newCardsDate`.
-**Persisting the updated `meta` is the caller's responsibility** (see `useReviewQueue`).
-
-### Session (`src/hooks/useReviewQueue.ts`)
-
-Drives the live study session. Builds the queue once on mount, seeds progress entries
-for new cards (so a half-finished session still "consumes" its budget), and on each
-`review(button)` applies SM-2 + persists progress and meta. `again` re-appends the card
-to the queue (Anki-style relearning); other buttons remove it.
-
-### LLM integration (`src/lib/llm.ts`)
-
-`generateCards(word, config)` calls an OpenAI-compatible `/chat/completions` endpoint
-and returns two `Card` objects:
-- **en→cn**: front = word, back = rich multi-line content (phonetic, definition,
-  example, etymology, roots, similar words).
-- **cn→en**: front = Chinese meaning + root hint, back = the English word.
-
-The function is pure (no localStorage writes). The caller (`AddCardForm`) saves both
-cards and seeds their progress entries. The prompt requests strict JSON; `extractJSON`
-handles both raw JSON and fenced code blocks. Config (baseURL/apiKey/model) is stored
-via `storage.ts` under `vibe-word:llm:v1`.
-
-### UI layout (`src/App.tsx`)
-
-Tabbed single-page: 学习 (StudyPage, runs the review session), 添加 (AddCardForm),
-卡片 (CardManager), 设置 (SettingsPanel). A `StatsBar` at the top shows today's counts.
-A shared `refreshKey` counter bumps `StatsBar`/`CardManager` after any mutation so they
-re-read from storage (these components read localStorage directly in their render, not
-from a store — hence the explicit refresh prop).
-
-Styling is Tailwind; brand color tokens are defined in `tailwind.config.js`.
-
-## Notes
-
-- TypeScript is strict with `noUnusedLocals`/`noUnusedParameters` — remove unused imports
-  and disabled eslint lines when refactoring, or `npm run build` fails.
-- Adding words should go through `cardStore.addCard()` so storage, progress seeding callers,
-  and daily stats stay consistent.
+- **Contract Specs**: [docs/specs/README.md](docs/specs/README.md) — index of data, sync, FSRS, AI, and UX contracts.
+- **UX Guidelines**: [docs/UX-REVIEW-AND-DESIGN-GUIDELINES.md](docs/UX-REVIEW-AND-DESIGN-GUIDELINES.md)
+- **Study & FSRS**: [docs/STUDY.md](docs/STUDY.md), [docs/FSRS.md](docs/FSRS.md)
+- **AI Queue & Import**: [docs/AI-TASK-QUEUE.md](docs/AI-TASK-QUEUE.md), [docs/DOCUMENT-IMPORT.md](docs/DOCUMENT-IMPORT.md), [docs/ANKI-IMPORT.md](docs/ANKI-IMPORT.md)
+- **Sync & Storage**: [docs/FILE-SYNC.md](docs/FILE-SYNC.md), [docs/STORAGE-PERFORMANCE.md](docs/STORAGE-PERFORMANCE.md)
+- **Localization**: [docs/LOCALIZATION.md](docs/LOCALIZATION.md)

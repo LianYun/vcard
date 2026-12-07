@@ -104,6 +104,37 @@ public final class MainActivity extends Activity {
     private void toast(String message) { runOnUiThread(() -> Toast.makeText(this, message, Toast.LENGTH_LONG).show()); }
 
     public final class Bridge {
+        @JavascriptInterface public synchronized String providerSecret(String account, String record) {
+            try {
+                if (!account.matches("[A-Za-z0-9-]{1,128}")) return "!error";
+                String alias = "nuci.provider-keys";
+                java.security.KeyStore store = java.security.KeyStore.getInstance("AndroidKeyStore");
+                store.load(null);
+                if (!store.containsAlias(alias)) {
+                    javax.crypto.KeyGenerator gen = javax.crypto.KeyGenerator.getInstance("AES", "AndroidKeyStore");
+                    gen.init(new android.security.keystore.KeyGenParameterSpec.Builder(alias,
+                        android.security.keystore.KeyProperties.PURPOSE_ENCRYPT | android.security.keystore.KeyProperties.PURPOSE_DECRYPT)
+                        .setBlockModes("GCM").setEncryptionPaddings("NoPadding").build());
+                    gen.generateKey();
+                }
+                java.security.Key key = store.getKey(alias, null);
+                javax.crypto.Cipher cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding");
+                android.content.SharedPreferences prefs = getSharedPreferences("model-credentials", MODE_PRIVATE);
+                if (!record.isEmpty()) {
+                    cipher.init(javax.crypto.Cipher.ENCRYPT_MODE, key);
+                    cipher.updateAAD(account.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                    String iv = android.util.Base64.encodeToString(cipher.getIV(), 2);
+                    String data = android.util.Base64.encodeToString(cipher.doFinal(record.getBytes(java.nio.charset.StandardCharsets.UTF_8)), 2);
+                    if (!prefs.edit().putString(account, iv + ":" + data).commit()) return "!error";
+                }
+                String value = prefs.getString(account, "");
+                if (value.isEmpty()) return "";
+                String[] parts = value.split(":", 2);
+                cipher.init(javax.crypto.Cipher.DECRYPT_MODE, key, new javax.crypto.spec.GCMParameterSpec(128, android.util.Base64.decode(parts[0], 2)));
+                cipher.updateAAD(account.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                return new String(cipher.doFinal(android.util.Base64.decode(parts[1], 2)), java.nio.charset.StandardCharsets.UTF_8);
+            } catch (Exception unavailable) { return "!error"; }
+        }
         @JavascriptInterface public void speak(String text, String language) {
             runOnUiThread(() -> {
                 if (!speechReady) { toast("语音引擎尚未就绪，请稍后重试"); return; }
@@ -163,9 +194,9 @@ public final class MainActivity extends Activity {
                             bytes.write(buffer, 0, count);
                         }
                     }
-                    if (!task.cancelled) reply(id, status, bytes.toString("UTF-8"), null);
+                    if (!task.cancelled) reply(id, status, bytes.toString("UTF-8"), null, connection.getHeaderField("Retry-After"));
                 } catch (Exception e) {
-                    if (!task.cancelled) reply(id, 0, "", "网络请求失败，请检查 API 地址、网络连接或稍后重试");
+                    if (!task.cancelled) reply(id, 0, "", "网络请求失败，请检查 API 地址、网络连接或稍后重试", null);
                 } finally {
                     if (task.connection != null) task.connection.disconnect();
                     requests.remove(id);
@@ -173,8 +204,8 @@ public final class MainActivity extends Activity {
             });
         }
     }
-    private void reply(String id, int status, String body, String error) {
-        String js = "window.__vibeNativeResponse && window.__vibeNativeResponse(" + JSONObject.quote(id) + "," + status + "," + JSONObject.quote(body) + "," + (error == null ? "null" : JSONObject.quote(error)) + ")";
+    private void reply(String id, int status, String body, String error, String retryAfter) {
+        String js = "window.__vibeNativeResponse && window.__vibeNativeResponse(" + JSONObject.quote(id) + "," + status + "," + JSONObject.quote(body) + "," + (error == null ? "null" : JSONObject.quote(error)) + "," + JSONObject.quote(retryAfter) + ")";
         runOnUiThread(() -> { if (!isDestroyed()) web.evaluateJavascript(js, null); });
     }
     @Override protected void onActivityResult(int request, int result, Intent data) {

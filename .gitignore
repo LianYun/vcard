@@ -6,3 +6,8 @@ dist
 .vscode
 .claude
 src-tauri/target
+/src-tauri/binaries/
+/tmp/
+/.tmp/
+/out/
+/output/

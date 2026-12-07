@@ -25,11 +25,10 @@ export function TagSelector({ cards, value, onChange }: { cards: Card[]; value: 
       })}
     </div>
     <p className="section-copy">{t('匹配任意一个所选标签即可，同一卡片只学习一次。')}</p>
-    <div className="flex flex-wrap items-center gap-2">
-      {value.map(tag => <button type="button" className="btn-secondary" key={tag} aria-label={t('移除标签：{0}', tag || t('未打标签'))} onClick={() => onChange(value.filter(item => item !== tag))}>{tag || t('未打标签')} ×</button>)}
+    <div className="flex min-h-7 flex-wrap items-center justify-between gap-2">
+      <p role="status">{t('已选择 {0} 个标签，包含 {1} 张卡片', value.length, cards.filter(card => matchesStudyScope(card, value)).length)}</p>
       {value.length > 0 && <button type="button" className="study-quiet" onClick={() => onChange([])}>{t('清空')}</button>}
     </div>
-    <p role="status">{t('已选择 {0} 个标签，包含 {1} 张卡片', value.length, cards.filter(card => matchesStudyScope(card, value)).length)}</p>
   </div>
 }
 

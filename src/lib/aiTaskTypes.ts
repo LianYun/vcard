@@ -1,3 +1,4 @@
+import type { CardType, DraftMetadata } from './typedGeneration'
 import type { Card } from '../types'
 import type { ImportedDocument, ImportSection } from './importTypes'
 import type { ModelMessage } from './llm'
@@ -11,16 +12,20 @@ export interface CardDraft {
   source?: ImportSection
   quote?: string
   revision: number
+  generation?: DraftMetadata
 }
 export interface GenerationTask {
   id: string
   kind: 'word' | 'document' | 'replacement' | 'draft'
   word: string
+  generationVersion?: 2
+  cardType?: CardType
   requirements: string
   status: TaskStatus
   enqueuedAt: number
   startedAt?: number
   finishedAt?: number
+  modelAttempts?: { provider: string; model: string; error?: string }[]
   model?: string
   error?: string
   warning?: string

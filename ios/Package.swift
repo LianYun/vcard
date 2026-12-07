@@ -6,7 +6,7 @@ let package = Package(
     platforms: [.macOS(.v13), .iOS(.v17), .watchOS(.v10)],
     products: [.library(name: "VibeWordCore", targets: ["VibeWordCore"])],
     targets: [
-        .target(name: "VibeWordCore", path: "VibeWord/Core"),
+        .target(name: "VibeWordCore", path: "VibeWord/Core", resources: [.copy("CardGenerationV2.txt")]),
         .testTarget(name: "VibeWordCoreTests", dependencies: ["VibeWordCore"], resources: [.copy("Fixtures")])
     ]
 )

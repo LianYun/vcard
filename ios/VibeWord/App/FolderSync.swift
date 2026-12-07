@@ -325,6 +325,33 @@ final class FolderSync: @unchecked Sendable {
         let changed = try store.appendBatches(incoming.batches)
         return try finishExchange(directory: store.directory, exports: store.exportSnapshot(), incoming: incoming, fullCheck: true) || changed
     }
+    static func exchangeProviders(_ local: URL, _ root: URL) throws -> Bool {
+        ProviderCatalog.lock.lock(); defer { ProviderCatalog.lock.unlock() }
+        let url = root.appendingPathComponent(ProviderCatalog.filename)
+        let placeholder = root.appendingPathComponent("." + ProviderCatalog.filename + ".icloud")
+        if FileManager.default.fileExists(atPath: placeholder.path) {
+            try FileManager.default.startDownloadingUbiquitousItem(at: url)
+            return false
+        }
+        var coordinationError: NSError?
+        var result: Result<Bool, Error>?
+        NSFileCoordinator().coordinate(writingItemAt: url, options: .forMerging, error: &coordinationError) { actual in
+            result = Result {
+                let localRecord = try ProviderCatalog.read(local)
+                let remote = try ProviderCatalog.read(actual.deletingLastPathComponent())
+                if let remote, localRecord.map({ remote.newer(than: $0) }) ?? true {
+                    try JSONEncoder().encode(remote).write(to: local.appendingPathComponent(ProviderCatalog.filename), options: .atomic)
+                    return true
+                }
+                if let localRecord, remote.map({ localRecord.newer(than: $0) }) ?? true {
+                    try JSONEncoder().encode(localRecord).write(to: actual, options: .atomic)
+                }
+                return false
+            }
+        }
+        if let coordinationError { throw coordinationError }
+        return try result?.get() ?? false
+    }
     private func finishExchange(directory: URL, exports: [ExportFile], incoming: Incoming, fullCheck: Bool) throws -> Bool {
         let start = Date(); defer { StoreMetrics.record("sync-write", since: start, count: exports.count) }
         try cancellation.check()
@@ -333,7 +360,7 @@ final class FolderSync: @unchecked Sendable {
         let granted = scope.startAccessingSecurityScopedResource()
         defer { if granted { scope.stopAccessingSecurityScopedResource() } }
         let eventsURL = root.appendingPathComponent("events")
-        var pendingDownload = incoming.pending, changed = false
+        var pendingDownload = incoming.pending, changed = try Self.exchangeProviders(directory, root)
         for file in exports {
             try cancellation.check()
             let destination = eventsURL.appendingPathComponent(file.name)

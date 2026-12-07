@@ -6,6 +6,7 @@ import ts from 'typescript'
 const data = new Map()
 let failWrite = false, response = '', request
 function load(file, deps, globals = {}) {
+  if (file === 'src/lib/llm.ts') deps['./modelRouter'] = load('src/lib/modelRouter.ts', { './android': deps['./android'], '@tauri-apps/api/core': {} })
   const module = { exports: {} }
   const code = ts.transpileModule(fs.readFileSync(file, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText
   vm.runInNewContext(code, { module, exports: module.exports, require(name) { if(name==='./fsrs') return fsrsTestDependency; assert.ok(name in deps, name); return deps[name] }, AbortController, setTimeout, clearTimeout, console, ...globals })

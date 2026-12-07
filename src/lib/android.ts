@@ -3,6 +3,7 @@
 import { invoke } from '@tauri-apps/api/core'
 
 interface AndroidBridge {
+  providerSecret(account: string, record: string): string
   speak(text: string, language: string): void
   stopSpeech(): void
   exportMarkdown(content: string, filename: string): void
@@ -13,7 +14,7 @@ interface AndroidBridge {
 declare global {
   interface Window {
     VibeAndroid?: AndroidBridge
-    __vibeNativeResponse?: (id: string, status: number, body: string, error: string | null) => void
+    __vibeNativeResponse?: (id: string, status: number, body: string, error: string | null, retryAfter?: string) => void
   }
 }
 
@@ -21,7 +22,7 @@ export const android = typeof window === 'undefined' ? undefined : window.VibeAn
 
 const pending = new Map<string, { resolve: (response: Response) => void; reject: (error: Error) => void; cleanup: () => void }>()
 if (android) {
-  window.__vibeNativeResponse = (id, status, body, error) => {
+  window.__vibeNativeResponse = (id, status, body, error, retryAfter) => {
     const entry = pending.get(id)
     if (!entry) return
     pending.delete(id)
@@ -29,7 +30,7 @@ if (android) {
     if (error) entry.reject(new Error(error))
     else {
       try {
-        entry.resolve(new Response([204, 205, 304].includes(status) ? null : body, { status, headers: { 'Content-Type': 'application/json' } }))
+        entry.resolve(new Response([204, 205, 304].includes(status) ? null : body, { status, headers: { 'Content-Type': 'application/json', ...(retryAfter ? { 'Retry-After': retryAfter } : {}) } }))
       } catch { entry.reject(new Error('API 返回了无效的 HTTP 响应')) }
     }
   }
@@ -77,11 +78,11 @@ async function tauriFetch(url: string, options: RequestInit): Promise<Response> 
     options.signal?.throwIfAborted()
     const headers: Record<string, string> = {}
     new Headers(options.headers).forEach((value, key) => { headers[key] = value })
-    const response = await invoke<{ status: number; body: string }>('model_request', {
+    const response = await invoke<{ status: number; body: string; retry_after?: string }>('model_request', {
       id, url, headers, body: String(options.body ?? ''),
     })
     options.signal?.throwIfAborted()
-    return new Response([204, 205, 304].includes(response.status) ? null : response.body, { status: response.status })
+    return new Response([204, 205, 304].includes(response.status) ? null : response.body, { status: response.status, headers: response.retry_after ? { 'Retry-After': response.retry_after } : {} })
   } catch (error) {
     options.signal?.throwIfAborted()
     throw error instanceof Error ? error : new Error(String(error))

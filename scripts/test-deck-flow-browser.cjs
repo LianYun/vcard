@@ -20,9 +20,34 @@ const assert = require('node:assert/strict')
  await dialog.getByRole('checkbox',{name:'Existing card'}).check()
  await dialog.getByRole('button',{name:'确认移动'}).click()
  await page.getByRole('button',{name:'开始学习',exact:true}).click()
- await page.locator('.deck-study-label').filter({hasText:'Topic'}).waitFor()
+ const study = page.locator('.study-shell')
+ await study.getByText('Topic',{exact:true}).waitFor()
+ assert.equal(await study.getByText('Topic',{exact:true}).count(),1,'the study deck name should appear once')
+ await study.locator('.study-card').waitFor()
+ for (const [width,height] of [[797,696],[390,660]]) {
+  await page.setViewportSize({width,height})
+  await page.locator('.workspace-shell').evaluate((shell, native) => shell.classList.toggle('mac-native-window', native), width === 797)
+  const header = await study.locator('.study-header').boundingBox()
+  const card = await study.locator('.study-card').boundingBox()
+  const dock = await study.locator('.study-dock').boundingBox()
+  assert(header.y < 2 && header.height < 80,`the toolbar should stay at the top at ${width}px`)
+  assert(card.y >= header.y + header.height && card.y + card.height <= dock.y,`the card should fit between the toolbar and dock at ${width}px`)
+  assert(card.height >= 200 && dock.y + dock.height <= height + 1,`the card and dock should be usable at ${width}px`)
+  if (width === 797) {
+   const back = await study.locator('.study-header > button').boundingBox()
+   assert(back.x >= 112,'the back button should clear the macOS window controls')
+  }
+ }
+ await study.locator('.study-card').click()
+ await study.getByText('Answer',{exact:true}).waitFor()
+ await page.setViewportSize({width:1280,height:900})
  await page.locator('.study-header').getByRole('button',{name:'‹ 返回',exact:true}).click()
  await page.getByRole('heading',{name:'Topic',exact:true}).waitFor()
+ if (process.argv.includes('--study-layout')) {
+  assert.deepEqual(errors,[])
+  console.log('PASS deck study layout, flip and return')
+  return
+ }
  await page.getByRole('button',{name:'今日练习',exact:true}).click()
  await page.getByRole('button',{name:'卡片库',exact:true}).click()
  await page.getByRole('heading',{name:'Topic',exact:true}).waitFor()

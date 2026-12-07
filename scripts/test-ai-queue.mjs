@@ -21,7 +21,7 @@ const storage = {
     if (failResult && state.tasks.some(t => t.drafts.length && t.status === 'review')) { failResult = false; throw Error('disk full') }
     disk = structuredClone(state)
   }, supportsDocumentImport: async () => false,
-  loadLLMConfig: async () => ({ baseURL: 'https://fixture.invalid', apiKey: 'SECRET', model: 'fixture' }), loadImageGenConfig: async () => null,
+  loadLLMConfig: async () => ({ baseURL: 'https://fixture.invalid', apiKey: 'SECRET', model: 'fixture' }), loadImageGenConfig: async () => null, loadSearchKey: () => '',
   confirmAIDraft: async (id, card, expected) => { if (!formal.has(id)) { formal.set(id, card); calls.push({ id, card, expected }) } },
 }
 const llm = {
@@ -34,7 +34,20 @@ const llm = {
   }, regenerateCard: async (_card, guidance) => ({ front: 'new front', back: guidance || 'new back', example: '' }),
 }
 const document = load('src/lib/documentImport.ts', { react: {}, './cardStore': {}, './llm': {}, './storage': {} })
-const { GenerationQueue } = load('src/lib/generationQueue.ts', { './tags': load('src/lib/tags.ts', {}), './storage': storage, './llm': llm, './documentImport': document })
+const typed = {
+  generateTypedDrafts: async (input, config, image, key, signal) => {
+    if (input.expected) return [{ slot: 0, direction: 'replacement', card: {
+      ...input.expected, ...await llm.regenerateCard(input.expected, input.requirements),
+    }, generation: { type: 'word', target: input.word } }]
+    const result = input.quote
+      ? await llm.generateCardsFromMessages(input.sourceMessages, config, signal)
+      : await llm.generateCardsWithImage(input.word, config, image, signal)
+    return Object.entries(result).map(([direction, card]) => ({
+      slot: 0, direction, card, generation: { type: 'word', target: input.word },
+    }))
+  },
+}
+const { GenerationQueue } = load('src/lib/generationQueue.ts', { './tags': load('src/lib/tags.ts', {}), './storage': storage, './llm': llm, './typedGeneration': typed, './documentImport': document })
 const wait = async (condition) => { for (let n = 0; n < 300; n++) { if (condition()) return; await new Promise(r => setTimeout(r, 5)) }; throw Error('timed out') }
 const queue = new GenerationQueue()
 await queue.initialize()
@@ -89,6 +102,12 @@ await queue.saveDraft(failed.id, original.id, { ...original.card, back: 'user ed
 finishReplacement({ front: 'late', back: 'late', example: '' })
 await wait(() => queue.getSnapshot().find(t => t.id === regeneration.id).status === 'failed')
 assert.equal(queue.getSnapshot().find(t => t.id === failed.id).drafts[0].card.back, 'user edit')
+const generatedRequests = requests
+await queue.cancel(failed.id)
+await queue.resume(failed.id)
+assert.equal(queue.getSnapshot().find(t => t.id === failed.id).drafts[0].card.back, 'user edit')
+assert.equal(requests, generatedRequests)
+
 // Old Mac imports split into per-card drafts and retain accepted IDs.
 disk = { version: 1, tasks: [] }
 storage.supportsDocumentImport = async () => true
@@ -99,7 +118,7 @@ assert.ok(migrated.getSnapshot()[0].drafts.every(d => d.status === 'accepted' &&
 assert.equal(formal.size, 1)
 // New document tasks share the executor and resume after candidate generation
 // failure without redoing extraction or writing any formal cards.
-llm.requestModel = async () => JSON.stringify({ candidates: [{ word: 'cue', quote: 'A cue matters.' }] })
+llm.requestModel = async (_messages, _config, _signal, validate) => validate(JSON.stringify({ candidates: [{ word: 'cue', quote: 'A cue matters.' }] }))
 let extractions = 0
 const requestModel = llm.requestModel
 llm.requestModel = async (...args) => { extractions++; return requestModel(...args) }

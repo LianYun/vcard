@@ -1,4 +1,5 @@
 import SwiftUI
+import Security
 
 @MainActor
 final class AppStore: ObservableObject {
@@ -249,23 +250,62 @@ final class AppStore: ObservableObject {
         aiWrites = write
         try await write.value
     }
-    func enqueue(_ word: String, targetDeckId: String = "default", targetTags: [String] = []) async throws {
-        guard library.llm.isConfigured else { throw OpenFormat.failure("请先在设置中配置 AI 模型") }
+    func providerCatalog() throws -> ProviderCatalog {
+        guard let dir = persistence.store?.directory else { throw OpenFormat.failure("存储尚未就绪") }
+        return try ProviderCatalog.loadLocal(dir, legacy: library.llm)
+    }
+    func imageConfig() async throws -> APIConfig {
+        let config = library.image
+        guard let catalog = config.imageProviders else { return config }
+        for id in catalog.order {
+            guard let model = catalog.models.first(where: { $0.id == id }),
+                  let provider = catalog.providers.first(where: { $0.id == model.providerId }),
+                  provider.kind == "api", provider.enabled else { continue }
+            var active = APIConfig()
+            active.baseURL = provider.baseURL
+            active.model = model.model
+            guard !active.baseURL.isEmpty, !active.model.isEmpty else { continue }
+            let account = ProviderCatalog.Service(id: "image-" + provider.id, name: provider.name, kind: "api",
+                                                  enabled: true, baseURL: provider.baseURL)
+            if provider.id == "legacy-image", try ProviderCatalog.credential(account.id) == nil {
+                let legacy = try await persistence.perform { try $0.legacyImageConfig() }
+                // A sync may have changed the selection while the storage worker was reading history.
+                try Task.checkCancellation()
+                guard config == library.image else { return try await imageConfig() }
+                if let legacy, legacy.isConfigured, legacy.baseURL == provider.baseURL,
+                   try ProviderCatalog.credential(account.id) == nil {
+                    try ProviderCatalog.setKey(legacy.apiKey, for: account)
+                }
+            }
+            active.apiKey = try ProviderCatalog.key(account)
+            active = active.trimmed()
+            if active.isConfigured { return active }
+        }
+        var unconfigured = config
+        unconfigured.apiKey = ""
+        return unconfigured
+    }
+    func enqueue(_ word: String, targetDeckId: String = "default", targetTags: [String] = [], cardType: StudyCardType? = nil) async throws {
+        guard try !providerCatalog().route().isEmpty else { throw OpenFormat.failure("请先在设置中配置 AI 模型") }
         guard !word.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw OpenFormat.failure("请先输入一个英文单词") }
         guard library.decks.contains(where: { $0.id == targetDeckId }) else { throw OpenFormat.failure("牌组不存在，请重新选择") }
         var task = AITask(word: word.trimmingCharacters(in: .whitespacesAndNewlines)); task.targetDeckId = targetDeckId
+        task.generationVersion = 2; task.cardType = cardType
         task.targetTags = Array(Set(targetTags.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty })).sorted()
         let submitted = task
         try await mutateAI { $0.insert(submitted, at: 0) }; kick()
     }
-    func enqueueReplacement(_ card: Card, requirements: String) async throws {
+    func enqueueReplacement(_ card: Card, requirements: String, cardType: StudyCardType? = nil) async throws {
         guard card.anki == nil else { throw OpenFormat.failure("Anki 模板卡暂不支持重新生成，请使用编辑 Anki 笔记") }
-        let task = AITask(word: card.front, expected: card, requirements: requirements)
-        try await mutateAI { $0.insert(task, at: 0) }; kick()
+        var task = AITask(word: card.front, expected: card, requirements: requirements)
+        task.generationVersion = 2; task.cardType = cardType
+        let submitted = task
+        try await mutateAI { $0.insert(submitted, at: 0) }; kick()
     }
-    func enqueueDraft(taskID: String, draftID: String, requirements: String) async throws {
+    func enqueueDraft(taskID: String, draftID: String, requirements: String, cardType: StudyCardType? = nil) async throws {
         guard let draft = tasks.first(where: { $0.id == taskID })?.drafts.first(where: { $0.id == draftID && $0.status == "ready" }) else { throw OpenFormat.failure("只能修改待审核卡片") }
         var task = AITask(word: draft.card.front, expected: draft.card, requirements: requirements)
+        task.generationVersion = 2; task.cardType = cardType
         task.kind = "draft"; task.targetTaskID = taskID; task.targetDraftID = draftID; task.targetRevision = draft.revision
         let submitted = task
         try await mutateAI { $0.insert(submitted, at: 0) }; kick()
@@ -318,7 +358,7 @@ final class AppStore: ObservableObject {
             _ = try? await previous?.value
             guard self.aiReady, let url = self.aiURL,
                   let i = self.tasks.firstIndex(where: { $0.id == taskID }), let draft = self.tasks[i].drafts.first(where: { $0.id == draftID && $0.status == "ready" }) else { return }
-            let expected = self.tasks[i].kind == "replacement" ? self.tasks[i].expected : nil
+            let expected = draft.direction == "replacement" && self.tasks[i].kind == "replacement" ? self.tasks[i].expected : nil
             try await self.persistence.perform { store in
                 let events = try AIConfirmation.events(existing: store.load(), draftID: draft.id, card: draft.card, expected: expected)
                 _ = try store.append(events)
@@ -333,6 +373,21 @@ final class AppStore: ObservableObject {
         }
         aiWrites = write; try await write.value
     }
+    func retryAIImage(taskID: String, draftID: String) async throws {
+        guard let draft = tasks.first(where: { $0.id == taskID })?.drafts.first(where: { $0.id == draftID && $0.status == "ready" }),
+              let generation = draft.generation, generation.imageFailed == true else { return }
+        let config = try await imageConfig()
+        guard config.isConfigured else { throw OpenFormat.failure("请先配置画图模型") }
+        let card = try await GenerationService().illustrate(draft.card, generation: generation, config: config)
+        try await mutateAI { tasks in
+            guard let t = tasks.firstIndex(where: { $0.id == taskID }),
+                  let d = tasks[t].drafts.firstIndex(where: { $0.id == draftID && $0.status == "ready" && $0.revision == draft.revision })
+            else { throw OpenFormat.failure("草稿内容已更新，请重新检查") }
+            tasks[t].drafts[d].card = card
+            tasks[t].drafts[d].generation?.imageFailed = false
+            tasks[t].drafts[d].revision += 1
+        }
+    }
     private var aiSuspended = false
     func setAIActive(_ active: Bool) { aiSuspended = !active }
     private var pendingAI: [String: [AIDraft]] = [:]
@@ -345,25 +400,47 @@ final class AppStore: ObservableObject {
     }
     private func runAI(_ id: String) async {
         defer { workers[id] = nil; kick() }
+        var trace: GenerationService.Trace?
         do {
-            let config = library.llm, image = library.image
-            guard config.isConfigured else { throw OpenFormat.failure("请先在设置中配置 AI 模型") }
+            let route = try providerCatalog().route()
+            let image = (try? await imageConfig()) ?? APIConfig()
+            let service = GenerationService(route: route); trace = service.trace
+            guard let config = route.first?.1 else { throw OpenFormat.failure("请先在设置中配置 AI 模型") }
             try Task.checkCancellation()
             try await mutateAI { tasks in
                 if self.workers[id]?.isCancelled == true { throw CancellationError() }
                 guard let i = tasks.firstIndex(where: { $0.id == id }) else { return }
-                tasks[i].status = "running"; tasks[i].model = config.model; tasks[i].startedAt = Date().timeIntervalSince1970 * 1000
+                tasks[i].status = "running"; tasks[i].startedAt = Date().timeIntervalSince1970 * 1000
             }
             guard let task = tasks.first(where: { $0.id == id }) else { return }
             var drafts: [AIDraft]
             if let pending = pendingAI[id] { drafts = pending }
-            else {
+            else if task.generationVersion == 2 {
+                let generated = try await service.generateTyped(
+                    word: task.word, selected: task.cardType, expected: task.expected, requirements: task.requirements,
+                    config: config, image: image)
+                drafts = generated.map { item in
+                    var card = item.card
+                    let group = item.slot == 0 ? id : id + ":sense-\(item.slot + 1)"
+                    let draftID = group + ":" + item.direction
+                    if item.direction != "replacement" {
+                        card.id = "custom:ai:" + draftID
+                        card.noteId = "note:ai:" + group
+                        card.deckId = task.expected?.deckId ?? task.targetDeckId ?? "default"
+                        card.tags = task.expected?.tags ?? task.targetTags
+                    }
+                    var draft = AIDraft(id: draftID, direction: item.direction, card: card)
+                    draft.generation = item.generation
+                    return draft
+                }
+                pendingAI[id] = drafts
+            } else {
                 let cards: [Card]
                 if let expected = task.expected {
-                    let result = try await GenerationService().regenerate(card: expected, requirements: task.requirements, config: config)
+                    let result = try await service.regenerate(card: expected, requirements: task.requirements, config: config)
                     var card = expected; card.front = result.front; card.back = result.back; card.example = result.example
                     cards = [card]
-                } else { cards = try await GenerationService().generate(word: task.word, config: config, image: image) }
+                } else { cards = try await service.generate(word: task.word, config: config, image: image) }
                 drafts = cards.enumerated().map { offset, card in
                     var card = card
                     let direction = task.expected == nil ? (offset == 0 ? "enToCn" : "cnToEn") : "replacement"
@@ -375,22 +452,91 @@ final class AppStore: ObservableObject {
             }
             try Task.checkCancellation()
             let generated = drafts
+            let attempts = await service.trace.attempts
             try await mutateAI { tasks in
                 if self.workers[id]?.isCancelled == true { throw CancellationError() }
                 guard let i = tasks.firstIndex(where: { $0.id == id }) else { return }
+                tasks[i].modelAttempts = (tasks[i].modelAttempts ?? []) + attempts
+                if let last = attempts.last(where: { $0.error == nil }) { tasks[i].model = last.model }
                 if let targetTask = task.targetTaskID, let targetDraft = task.targetDraftID {
                     guard let t = tasks.firstIndex(where: { $0.id == targetTask }), let d = tasks[t].drafts.firstIndex(where: { $0.id == targetDraft }), tasks[t].drafts[d].status == "ready", tasks[t].drafts[d].revision == task.targetRevision else { throw OpenFormat.failure("草稿内容已更新，请重新检查") }
-                    tasks[t].drafts[d].card = generated[0].card; tasks[t].drafts[d].revision += 1; tasks[i].status = "done"
+                    tasks[t].drafts[d].card = generated[0].card
+                    tasks[t].drafts[d].generation = generated[0].generation
+                    tasks[t].drafts[d].revision += 1
+                    tasks[t].drafts.append(contentsOf: generated.dropFirst())
+                    tasks[i].status = "done"
                 } else { tasks[i].drafts = generated; tasks[i].status = "review" }
                 tasks[i].finishedAt = Date().timeIntervalSince1970 * 1000
-                if image.isConfigured, task.expected == nil, !generated[0].card.back.contains("data:image/") { tasks[i].warning = "图片生成失败，请检查图片模型配置；文字草稿可审核。" }
+                if task.generationVersion == nil, image.isConfigured, task.expected == nil, !generated[0].card.back.contains("data:image/") { tasks[i].warning = "图片生成失败，请检查图片模型配置；文字草稿可审核。" }
             }
             pendingAI[id] = nil
         } catch {
             guard !Task.isCancelled else { return }
             let message = error.localizedDescription
-            do { try await mutateAI { tasks in if let i = tasks.firstIndex(where: { $0.id == id }) { tasks[i].status = "failed"; tasks[i].error = message } } }
+            let attempts = await trace?.attempts ?? []
+            do { try await mutateAI { tasks in if let i = tasks.firstIndex(where: { $0.id == id }) { tasks[i].modelAttempts = (tasks[i].modelAttempts ?? []) + attempts; tasks[i].status = "failed"; tasks[i].error = message } } }
             catch { aiError = message; if let i = tasks.firstIndex(where: { $0.id == id }) { tasks[i].status = "failed"; tasks[i].error = message } }
+        }
+    }
+}
+
+extension ProviderCatalog {
+    struct Credential: Codable { var baseURL: String, value: String }
+    private static func query(_ id: String) -> [String: Any] {
+        [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "com.vibeword.app.providers", kSecAttrAccount as String: id]
+    }
+    static func credential(_ id: String) throws -> Credential? {
+        var q = query(id)
+        q[kSecReturnData as String] = true
+        var result: CFTypeRef?
+        let status = SecItemCopyMatching(q as CFDictionary, &result)
+        if status == errSecItemNotFound { return nil }
+        guard status == errSecSuccess, let data = result as? Data else { throw OpenFormat.failure("无法读取钥匙串") }
+        return try JSONDecoder().decode(Credential.self, from: data)
+    }
+    static func key(_ service: Service) throws -> String {
+        guard let credential = try credential(service.id), credential.baseURL == service.baseURL else { return "" }
+        return credential.value
+    }
+    private static func migrateLegacyKey(_ legacy: APIConfig, to service: Service) throws {
+        guard legacy.isConfigured, service.baseURL == legacy.baseURL, try credential(service.id) == nil else { return }
+        try setKey(legacy.apiKey, for: service)
+    }
+    static func setKey(_ value: String, for service: Service) throws {
+        let q = query(service.id)
+        let attrs: [String: Any] = [kSecValueData as String: try JSONEncoder().encode(Credential(baseURL: service.baseURL, value: value)),
+                                    kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly]
+        var status = SecItemUpdate(q as CFDictionary, attrs as CFDictionary)
+        if status == errSecItemNotFound {
+            status = SecItemAdd(q.merging(attrs) { _, new in new } as CFDictionary, nil)
+        }
+        guard status == errSecSuccess, try key(service) == value else { throw OpenFormat.failure("无法保存本机凭据") }
+    }
+    static func loadLocal(_ directory: URL, legacy: APIConfig) throws -> Self {
+        lock.lock(); defer { lock.unlock() }
+        if let record = try read(directory) {
+            if let service = record.catalog.providers.first(where: { $0.id == "legacy-api" && $0.kind == "api" }) {
+                try migrateLegacyKey(legacy, to: service)
+            }
+            return record.catalog
+        }
+        var catalog = Self()
+        if legacy.isConfigured {
+            let service = Service(id: "legacy-api", name: "API", kind: "api", enabled: true, baseURL: legacy.baseURL)
+            try migrateLegacyKey(legacy, to: service)
+            catalog.providers = [service]
+            catalog.models = [Model(id: "legacy-model", providerId: service.id, model: legacy.model, supportsImages: legacy.supportsImages == true)]
+            catalog.order = ["legacy-model"]
+            try catalog.save(to: directory)
+        }
+        return catalog
+    }
+    func route() throws -> [(String, APIConfig)] {
+        try order.compactMap { id in
+            guard let m = models.first(where: { $0.id == id }), let p = providers.first(where: { $0.id == m.providerId }),
+                  p.kind == "api", p.enabled else { return nil }
+            var c = APIConfig(); c.baseURL = p.baseURL; c.model = m.model; c.apiKey = try Self.key(p); c.supportsImages = m.supportsImages
+            return c.isConfigured ? (p.id, c) : nil
         }
     }
 }

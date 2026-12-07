@@ -81,6 +81,15 @@ const fit=core.optimizeParameters(trainingHistory,config)
 assert.ok(fit.accepted);assert.ok(fit.candidateLoss<fit.baselineLoss-.001);core.validateConfig(fit.config)
 fs.writeFileSync('ios/Tests/VibeWordCoreTests/Fixtures/fsrs-optimizer.json',JSON.stringify({history:trainingHistory,config,result:fit})+'\n')
 console.log(`PASS optimizer: independent holdout ${fit.validation}, loss ${fit.baselineLoss.toFixed(4)} → ${fit.candidateLoss.toFixed(4)}`)
+const omittedNullHistory = trainingHistory.map(record => {
+  const before = { ...record.before }
+  if (before.lastReviewedAt == null) delete before.lastReviewedAt
+  return { ...record, before }
+})
+const fitOmitted = core.optimizeParameters(omittedNullHistory, config)
+assert.equal(fitOmitted.accepted, fit.accepted)
+assert.equal(fitOmitted.candidateLoss, fit.candidateLoss)
+assert.equal(fitOmitted.baselineLoss, fit.baselineLoss)
 const timezone=process.env.TZ
 process.env.TZ='America/New_York'
 assert.equal(core.elapsedDays(new Date(2026,2,7,12).getTime(),new Date(2026,2,8,12).getTime()),1)

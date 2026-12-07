@@ -6,7 +6,13 @@ const assert = require('node:assert/strict')
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 } })
     const errors = []
     page.on('pageerror', error => errors.push(String(error)))
-    await page.route('https://ai.fixture/**', route => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ choices: [{ message: { content: JSON.stringify({ word: 'queueword', phonetic: '/test/', definition: '测试含义', example: 'Test example.', exampleTranslation: '测试例句', etymology: 'origin', roots: 'root', similar: 'similar', chineseHint: '反向提示' }) } }] }) }))
+    await page.route('https://ai.fixture/**', route => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ choices: [{ message: { content: JSON.stringify({
+      version: 2, type: 'word', target: 'queueword', items: [{
+        question: 'queueword', answer: '测试含义', sections: { partOfSpeech: '名词', pattern: 'test phrase' },
+        examples: [{ en: 'First example.', zh: '第一条例句。' }, { en: 'Second example.', zh: '第二条例句。' }],
+        reverseQuestion: '反向提示', reverseAnswer: 'queueword',
+      }],
+    }) } }] }) }))
     await page.addInitScript(() => {
       localStorage.setItem('vibe-word:language:v1', '"zh-Hans"')
       localStorage.setItem('vibe-word:llm:v1', JSON.stringify({ baseURL: 'https://ai.fixture/v1', apiKey: 'fixture-only', model: 'test' }))

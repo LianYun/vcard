@@ -107,15 +107,22 @@ export function useReviewQueue(scope: StudyScope = null, ahead = 0, deckId: stri
   },[refresh])
   const current = currentStudyCard(queue, data.progress, currentId, now)
   useLayoutEffect(() => { setCurrentId(current?.id ?? null) }, [current?.id])
-  async function action(operation:()=>Promise<void>) {
-    if(busy.current) return
+  async function action(operation:()=>Promise<void>): Promise<boolean> {
+    if(busy.current) return false
     busy.current = true; refreshVersion.current++; setSaving(true); setError(null)
-    try {await operation(); pendingRefresh.current = false; await refresh(); setNow(Date.now())}
-    catch(err) {setError(String(err))}
+    let committed = false
+    try {
+      await operation()
+      committed = true
+      pendingRefresh.current = false
+      await refresh()
+      setNow(Date.now())
+    } catch(err) {setError(String(err))}
     finally {
       busy.current=false; setSaving(false)
       if (pendingRefresh.current) { pendingRefresh.current = false; void refresh().catch(err=>setError(String(err))) }
     }
+    return committed
   }
   async function review(button:ReviewButton): Promise<boolean> {
     if (!current || busy.current) return false
@@ -142,7 +149,7 @@ export function useReviewQueue(scope: StudyScope = null, ahead = 0, deckId: stri
     }
   }
   async function control(patch:CardControl) {
-    if(current) await action(()=>setCardControl(current.id,patch))
+    return current ? action(()=>setCardControl(current.id,patch)) : false
   }
   async function undo() {
     if(!last) return
@@ -154,7 +161,12 @@ export function useReviewQueue(scope: StudyScope = null, ahead = 0, deckId: stri
       setDone(last.done); setRelearned(last.relearned); setLast(null)
     })
   }
+  function studyWaitingNow() {
+    if (current || !queue.length) return
+    const next = [...queue].sort((a, b) => (data.progress[a.id]?.learningDue ?? Infinity) - (data.progress[b.id]?.learningDue ?? Infinity))[0]
+    if (next) setCurrentId(next.id)
+  }
   const waitingUntil = Math.min(...queue.map(c=>data.progress[c.id]?.learningDue ?? Infinity))
   return {emptyReason,current,total:done+queue.length,remaining:queue.length,done,ready,finished:ready&&queue.length===0,relearned,error,saving,
-    previews:current?fsrsPreview(data.progress[current.id]??initialState(current.id),data.schedulerConfig??DEFAULT_SCHEDULER,now):null, data,review,reset:build,control,undo,canUndo:!!last,refresh,waitingUntil,now}
+    previews:current?fsrsPreview(data.progress[current.id]??initialState(current.id),data.schedulerConfig??DEFAULT_SCHEDULER,now):null, data,review,reset:build,control,undo,canUndo:!!last,refresh,waitingUntil,now,studyWaitingNow}
 }

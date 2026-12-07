@@ -49,7 +49,7 @@ export function StudyScopeEditor({ value, onChange, cards, decks }: { value: Stu
   return <div className="scope-editor">
     <div className="scope-chips">
       <label><input type="radio" name={id} checked={scope.mode === 'all'} onChange={() => onChange({ version: 2, mode: 'all', rules: [] })} /> {t('全部卡片')}</label>
-      <label><input type="radio" name={id} checked={scope.mode === 'custom'} onChange={() => onChange({ version: 2, mode: 'custom', rules: [{ deckIds: [], tags: null }] })} /> {t('自定义范围')}</label>
+      <label><input type="radio" name={id} checked={scope.mode === 'custom'} onChange={() => onChange({ version: 2, mode: 'custom', rules: [{ deckIds: null, tags: null }] })} /> {t('自定义范围')}</label>
     </div>
     {scope.mode === 'custom' && <>
       {scope.rules.map((rule, index) => <div key={index}>
@@ -59,7 +59,7 @@ export function StudyScopeEditor({ value, onChange, cards, decks }: { value: Stu
           <RuleEditor rule={rule} cards={cards} decks={decks} onChange={next => onChange({ ...scope, rules: scope.rules.map((item, i) => i === index ? next : item) })} />
         </section>
       </div>)}
-      <button type="button" className="btn-secondary" onClick={() => onChange({ ...scope, rules: [...scope.rules, { deckIds: [], tags: null }] })}>{t('＋ 添加学习范围')}</button>
+      <button type="button" className="btn-secondary" onClick={() => onChange({ ...scope, rules: [...scope.rules, { deckIds: null, tags: null }] })}>{t('＋ 添加学习范围')}</button>
       {!validStudyScope(scope) && <p role="status">{t('请补全学习范围')}</p>}
       <p className="section-copy">{t('满足任一范围即可，同一卡片只加入一次。')}</p>
     </>}

@@ -1,0 +1,178 @@
+[
+  {
+    "version": 2,
+    "type": "phrase",
+    "target": "rock the boat",
+    "items": [
+      {
+        "question": "rock the boat 在讨论中是什么意思？",
+        "answer": "打破现状，引起麻烦。",
+        "sections": {
+          "usage": "当有人挑战现行安排时。",
+          "pattern": "rock the boat"
+        },
+        "examples": [
+          {
+            "en": "Let's not rock the boat before the vote.",
+            "zh": "投票之前先别节外生枝。"
+          },
+          {
+            "en": "She was willing to rock the boat to fix the problem.",
+            "zh": "为了修好问题，她不怕打破现状。"
+          },
+          {
+            "en": "Nobody wanted to rock the boat.",
+            "zh": "没人想打破现状。"
+          }
+        ],
+        "reverseQuestion": "用一个含有船的英语习语形容挑战现状而引起麻烦。",
+        "reverseAnswer": "rock the boat",
+        "opaque": true,
+        "literalScene": "一人晃动小船，大家都要稳住身体。",
+        "meaningBridge": "小船如同共同维持的局面，晃船使所有人感到不稳。",
+        "visual": "A person stands up in a small boat, making the passengers grab the sides"
+      }
+    ]
+  },
+  {
+    "version": 2,
+    "type": "word",
+    "target": "conceit",
+    "items": [
+      {
+        "question": "conceit 用来评价一个人的态度时是什么意思？",
+        "answer": "自负。",
+        "sections": {
+          "partOfSpeech": "名词",
+          "pattern": "full of conceit",
+          "synonyms": "arrogance 常表现为对别人摆架子；conceit 强调对自己的评价过高。",
+          "antonyms": "modesty：对自己的成就或能力保持谦逊。"
+        },
+        "examples": [
+          {
+            "en": "He was full of conceit.",
+            "zh": "他十分自负。"
+          },
+          {
+            "en": "I say this without conceit.",
+            "zh": "我说这话并非出于自负。"
+          }
+        ]
+      },
+      {
+        "question": "conceit 在文学评论里可以指什么？",
+        "answer": "构思巧妙的比喻。",
+        "sections": {
+          "partOfSpeech": "名词",
+          "pattern": "a literary conceit"
+        },
+        "examples": [
+          {
+            "en": "The poem opens with a literary conceit.",
+            "zh": "这首诗以一个巧妙的比喻开篇。"
+          },
+          {
+            "en": "The conceit compares time to a river.",
+            "zh": "这个构思把时间比作河流。"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "version": 2,
+    "type": "pronunciation",
+    "target": "breath / breathe",
+    "items": [
+      {
+        "question": "怎么区分 breath 与 breathe 的发音？",
+        "answer": "元音长度和末尾辅音都有区别。",
+        "sections": {
+          "ipa": "/breθ/ 与 /briːð/",
+          "difficulty": "末尾分别清音和浊音。",
+          "practice": "Take a breath, then breathe slowly."
+        },
+        "examples": []
+      }
+    ]
+  },
+  {
+    "version": 2,
+    "type": "comparison",
+    "target": "influence / impact / effect",
+    "items": [
+      {
+        "question": "描述政策的结果、显著影响和改变决策的因素时分别怎么选？",
+        "answer": "结果用 effect，显著冲击常用 impact，改变想法或决策常用 influence。",
+        "sections": {},
+        "examples": [],
+        "comparison": [
+          {
+            "expression": "influence",
+            "distinction": "侧重改变决策。",
+            "example": {
+              "en": "Peers influence our choices.",
+              "zh": "同伴影响我们的选择。"
+            }
+          },
+          {
+            "expression": "impact",
+            "distinction": "强调显著影响。",
+            "example": {
+              "en": "The law had a major impact on sales.",
+              "zh": "这项法律明显影响了销量。"
+            }
+          },
+          {
+            "expression": "effect",
+            "distinction": "可指产生的结果。",
+            "example": {
+              "en": "The effect was immediate.",
+              "zh": "效果立竿见影。"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "version": 2,
+    "type": "term",
+    "target": "Bloom filter",
+    "items": [
+      {
+        "question": "什么是 Bloom filter？",
+        "answer": "用于判断某元素是否可能在集合中的概率数据结构。",
+        "sections": {
+          "fullForm": "Bloom filter",
+          "domain": "数据结构"
+        },
+        "examples": [
+          {
+            "en": "We use a Bloom filter before accessing the disk.",
+            "zh": "访问磁盘前先查询布隆过滤器。"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "version": 2,
+    "type": "sentence",
+    "target": "The problem is that the compound has mixed effects in the brain, a not unusual occurrence with psychoactive drugs.",
+    "items": [
+      {
+        "question": "找出下列句子的主干，说明 a not unusual occurrence 指代什么。",
+        "answer": "它指该化合物在脑中有多种不同作用这件事。",
+        "sections": {
+          "original": "The problem is that the compound has mixed effects in the brain, a not unusual occurrence with psychoactive drugs.",
+          "mainClause": "The problem is that …",
+          "chunks": "that 引导表语从句；逗号后是补充说明。",
+          "translation": "问题是，这种化合物在脑中的作用是多方面的，这在精神活性药物中并不罕见。",
+          "pitfall": "not unusual 意思是并不罕见。"
+        },
+        "examples": []
+      }
+    ]
+  }
+]

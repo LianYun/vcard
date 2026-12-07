@@ -250,6 +250,11 @@ public final class JSONEventStore: @unchecked Sendable {
     private static func precedes(_ a: SyncEvent, _ b: SyncEvent) -> Bool {
         a.timestamp == b.timestamp ? a.id < b.id : a.timestamp < b.timestamp
     }
+    // A v2 image event may arrive before this device has moved the legacy key to Keychain.
+    public func legacyImageConfig() throws -> APIConfig? {
+        try load().filter { $0.kind == .imageConfig && $0.config?.imageProviders == nil }
+            .max(by: Self.precedes)?.config
+    }
     public func snapshot() throws -> StoreSnapshot {
         lock.lock(); defer { lock.unlock() }
         if cachedLibrary == nil {

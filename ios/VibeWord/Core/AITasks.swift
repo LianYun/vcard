@@ -6,17 +6,21 @@ public struct AIDraft: Codable, Identifiable, Equatable, Sendable {
     public var card: Card
     public var status = "ready"
     public var revision = 0
+    public var generation: StudyGeneration?
     public init(id: String, direction: String, card: Card) { self.id = id; self.direction = direction; self.card = card }
 }
 public struct AITask: Codable, Identifiable, Sendable {
     public var id: String
     public var kind: String
     public var word: String
+    public var generationVersion: Int?
+    public var cardType: StudyCardType?
     public var requirements: String
     public var status = "queued"
     public var enqueuedAt = Date().timeIntervalSince1970 * 1000
     public var startedAt: Double?
     public var finishedAt: Double?
+    public var modelAttempts: [GenerationService.Trace.Attempt]?
     public var model: String?
     public var error: String?
     public var warning: String?

@@ -27,6 +27,7 @@ pub fn cancel_model_request(id: String, state: tauri::State<'_, HttpState>) {
 #[derive(serde::Serialize)]
 pub struct HttpResponse {
     status: u16,
+    retry_after: Option<String>,
     body: String,
 }
 
@@ -61,8 +62,9 @@ async fn post(
     }
     let response = request.body(body).send().await.map_err(network_error)?;
     let status = response.status().as_u16();
+    let retry_after = response.headers().get("retry-after").and_then(|v| v.to_str().ok()).map(str::to_owned);
     let body = response.text().await.map_err(network_error)?;
-    Ok(HttpResponse { status, body })
+    Ok(HttpResponse { status, body, retry_after })
 }
 
 #[tauri::command]

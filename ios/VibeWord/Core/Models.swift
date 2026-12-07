@@ -42,10 +42,28 @@ public struct SchedulingState: Codable, Equatable, Sendable {
     public init(cardId: String, due: String = Day.key()) { self.cardId = cardId; self.due = due }
 }
 
+public struct ImageProviderCatalog: Codable, Equatable, Sendable {
+    public struct Provider: Codable, Equatable, Sendable {
+        public var id, kind, name, baseURL: String
+        public var enabled: Bool
+    }
+    public struct Model: Codable, Equatable, Sendable {
+        public var id, providerId, model: String
+        public var displayName: String?
+        public var supportsImages: Bool
+    }
+    public var version: Int
+    public var providers: [Provider]
+    public var models: [Model]
+    public var order: [String]
+    public var keys: [String: String]
+}
+
 public struct APIConfig: Codable, Equatable, Sendable {
     public var baseURL = ""
     public var apiKey = ""
     public var model = ""
+    public var imageProviders: ImageProviderCatalog? = nil
     public var supportsImages: Bool? = nil
     public init() {}
     public var isConfigured: Bool { !baseURL.isEmpty && !apiKey.isEmpty && !model.isEmpty }
@@ -205,5 +223,46 @@ public enum StudyCalendar {
             result[day, default: []].append(card)
         }
         return result
+    }
+}
+
+public struct ProviderCatalog: Codable, Equatable, Sendable {
+    public struct Service: Codable, Equatable, Identifiable, Sendable {
+        public var id: String, name: String, kind: String, enabled: Bool, baseURL: String
+    }
+    public struct Model: Codable, Equatable, Identifiable, Sendable {
+        public var id: String, providerId: String, model: String, supportsImages: Bool
+        public var displayName: String? = nil
+    }
+    public var version = 2
+    public var providers: [Service] = []
+    public var models: [Model] = []
+    public var order: [String] = []
+
+    struct Revision: Codable {
+        var revision: Int64, device: String, catalog: ProviderCatalog
+        func newer(than other: Self) -> Bool {
+            (revision, device) > (other.revision, other.device)
+        }
+    }
+    static let filename = "model-providers-v2.json"
+    static let lock = NSRecursiveLock()
+    static func read(_ directory: URL) throws -> Revision? {
+        let url = directory.appendingPathComponent(filename)
+        guard FileManager.default.fileExists(atPath: url.path) else { return nil }
+        guard try url.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink != true else { throw OpenFormat.failure("模型配置文件无效") }
+        let record = try JSONDecoder().decode(Revision.self, from: OpenFormat.read(url))
+        guard record.catalog.version == 2 else { throw OpenFormat.failure("模型服务配置版本不受支持") }
+        return record
+    }
+    func save(to directory: URL) throws {
+        Self.lock.lock(); defer { Self.lock.unlock() }
+        let old = try Self.read(directory)
+        let key = "nuci.provider.device"
+        let device = UserDefaults.standard.string(forKey: key) ?? UUID().uuidString
+        UserDefaults.standard.set(device, forKey: key)
+        let revision = max((old?.revision ?? 0) + 1, Int64(Date().timeIntervalSince1970 * 1000))
+        let record = Revision(revision: revision, device: device, catalog: self)
+        try JSONEncoder().encode(record).write(to: directory.appendingPathComponent(Self.filename), options: .atomic)
     }
 }

@@ -14,6 +14,12 @@ const deps = {
   './tags': tagsModule.exports,
   './storage': { loadDecks: async () => [{ id: 'default', name: 'Default' }], loadAITasks: async () => ({ version: 1, tasks: [], migratedImports: true }), saveAITasks: async () => { if (writesFail) throw new Error('Save failed') }, loadLLMConfig: async () => ({ ...config }), loadImageGenConfig: async () => null },
   './llm': { generateCardsWithImage: (word, model, image, signal) => new Promise((resolve, reject) => requests.push({ word, model, signal, resolve, reject })) },
+  './typedGeneration': {
+    generateTypedDrafts: async (input, model, _image, signal) => {
+      const pair = await new Promise((resolve, reject) => requests.push({ word: input.word, model, signal, resolve, reject }))
+      return Object.entries(pair).map(([direction, card]) => ({ direction, card, generation: { type: 'word', target: input.word } }))
+    },
+  },
   './documentImport': {},
 }
 vm.runInNewContext(ts.transpileModule(fs.readFileSync('src/lib/generationQueue.ts', 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText,

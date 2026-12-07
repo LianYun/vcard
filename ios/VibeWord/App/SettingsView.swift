@@ -77,6 +77,7 @@ struct SettingsView: View {
     var onSave: () -> Void
     @AppStorage("vibe-word.interface-appearance") private var appearance = "system"
     @State private var backups = false
+    @State private var resolvedImage = APIConfig()
     var body: some View {
         let _ = interfaceLanguage
         Form {
@@ -129,7 +130,7 @@ struct SettingsView: View {
                 DisclosureGroup(L("同步说明")) {
                     Text(L("固定目录：iCloud Drive / NuciSync"))
                     Text(L("首次启用时，请授权 iCloud Drive 根目录下的 NuciSync 文件夹；不存在时请先创建同名文件夹。"))
-                    Text(L("卡片、进度和文字／画图模型配置一起同步，包含 API 地址、模型名和 API Key；API Key 以明文保存在同步文件中。"))
+                    Text(L("卡片、进度和模型配置一起同步。新配置的 API Key 保存在本机，旧同步记录可能仍包含明文密钥。"))
                 }
                 .font(.subheadline)
             } header: { Text("iCloud") }
@@ -142,10 +143,16 @@ struct SettingsView: View {
             WatchSyncSection(sync: store.watchSync)
 
             Section {
-                modelSummary(L("AI 模型配置"), symbol: "sparkles", config: store.library.llm, identifier: "settings.textModel")
-                modelSummary(L("画图模型配置（可选）"), symbol: "photo", config: store.library.image, identifier: "settings.imageModel")
+                NavigationLink("模型服务与调用顺序") { ModelServicesView() }.accessibilityIdentifier("settings.textModel")
+                modelSummary(L("画图模型配置（可选）"), symbol: "photo", config: resolvedImage, identifier: "settings.imageModel")
+                    .task(id: store.library.image) {
+                        let current = store.library.image
+                        let resolved = (try? await store.imageConfig()) ?? current
+                        if !Task.isCancelled { resolvedImage = resolved }
+                    }
             } header: { Text(L("模型配置")) }
-            footer: { Text(L("模型配置仅供查看，请在桌面端修改后通过 iCloud 同步。")) }
+            footer: { Text(L("文字模型在本机授权，画图配置可在桌面端修改。")) }
+
         }
         .navigationTitle(L("设置")).navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $backups) { NavigationStack { StudyCenterView(section: 2) }.modifier(StoreErrorAlert()) }
@@ -453,5 +460,89 @@ struct StudyScopeSummaryView: View {
                 Text(scope.summary(decks: decks)).fixedSize(horizontal: false, vertical: true)
             }
         } else { Text(L("学习范围：{0}", scope.summary(decks: decks))) }
+    }
+}
+
+private struct ModelServicesView: View {
+    @EnvironmentObject private var store: AppStore
+    @State private var catalog = ProviderCatalog()
+    @State private var keys: [String: String] = [:]
+    @State private var notice = ""
+    @State private var ready = false
+    var body: some View {
+        Form {
+            ForEach($catalog.providers) { $provider in
+                Section {
+                    TextField("服务名称", text: $provider.name)
+                    Toggle("启用", isOn: $provider.enabled)
+                    if provider.kind == "api" {
+                        TextField("API 地址", text: $provider.baseURL)
+                            .textInputAutocapitalization(.never).autocorrectionDisabled()
+                            .onChange(of: provider.baseURL) { _, _ in keys[provider.id] = "" }
+                        SecureField("本机 API Key", text: Binding(get: { keys[provider.id] ?? "" }, set: { keys[provider.id] = $0 }))
+                    } else { Text("ChatGPT · 仅桌面可用") }
+                    ForEach($catalog.models) { $model in
+                        if model.providerId == provider.id {
+                            if provider.kind == "api" {
+                                TextField("模型 ID", text: $model.model).textInputAutocapitalization(.never).autocorrectionDisabled()
+                                Toggle("图片输入", isOn: $model.supportsImages)
+                            } else { Text(model.model) }
+                            TextField("显示名称", text: Binding(get: { model.displayName ?? "" }, set: { model.displayName = $0 }))
+                            Toggle("加入调用顺序", isOn: Binding(get: { catalog.order.contains(model.id) }, set: { enabled in
+                                catalog.order.removeAll { $0 == model.id }
+                                if enabled { catalog.order.append(model.id) }
+                            }))
+                            if provider.kind == "api" {
+                                Button("测试连接") {
+                                    var c = APIConfig(); c.baseURL = provider.baseURL; c.apiKey = keys[provider.id] ?? ""; c.model = model.model
+                                    Task { do {
+                                        _ = try await GenerationService().chat(c, system: "Reply OK", user: "test", temperature: 0)
+                                        notice = "连接成功"
+                                    } catch { notice = error.localizedDescription } }
+                                }
+                            }
+                        }
+                    }
+                    if provider.kind == "api" {
+                        Button("添加模型") { catalog.models.append(.init(id: UUID().uuidString, providerId: provider.id, model: "", supportsImages: false)) }
+                    }
+                    Button("移除服务", role: .destructive) {
+                        let ids = Set(catalog.models.filter { $0.providerId == provider.id }.map(\.id))
+                        catalog.order.removeAll { ids.contains($0) }
+                        catalog.models.removeAll { ids.contains($0.id) }
+                        catalog.providers.removeAll { $0.id == provider.id }
+                    }
+                }
+            }
+            Button("添加 API 服务") { catalog.providers.append(.init(id: UUID().uuidString, name: "API", kind: "api", enabled: true, baseURL: "https://api.openai.com/v1")) }
+            Section("调用顺序") {
+                ForEach(catalog.order, id: \.self) { id in
+                    if let m = catalog.models.first(where: { $0.id == id }), let p = catalog.providers.first(where: { $0.id == m.providerId }) {
+                        HStack { Text(p.name + " / " + (m.displayName?.isEmpty == false ? m.displayName! : m.model)); Spacer()
+                            Button("上移") {
+                                if let i = catalog.order.firstIndex(of: id), i > 0 { catalog.order.swapAt(i, i-1) }
+                            }.disabled(catalog.order.first == id)
+                        }
+                    }
+                }
+            }
+            Button("保存") {
+                do {
+                    guard let dir = store.persistence.store?.directory else { throw OpenFormat.failure("存储尚未就绪") }
+                    for p in catalog.providers where p.kind == "api" {
+                        guard let url = URL(string: p.baseURL), ["http","https"].contains(url.scheme), url.host != nil, url.user == nil, url.password == nil else { throw OpenFormat.failure("API 地址无效") }
+                    }
+                    for p in catalog.providers where p.kind == "api" { try ProviderCatalog.setKey(keys[p.id] ?? "", for: p) }
+                    try catalog.save(to: dir); store.persistence.scheduleSync(); notice = "已保存"
+                } catch { notice = error.localizedDescription }
+            }.disabled(!ready)
+            if !notice.isEmpty { Text(notice) }
+        }.navigationTitle("模型服务").task {
+            do {
+                catalog = try store.providerCatalog()
+                for p in catalog.providers where p.kind == "api" { keys[p.id] = try ProviderCatalog.key(p) }
+                ready = true
+            } catch { notice = error.localizedDescription }
+        }
     }
 }

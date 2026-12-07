@@ -5,6 +5,7 @@ import vm from 'node:vm'
 import ts from 'typescript'
 
 function load(file, dependencies = {}, globals = {}) {
+  if (file === 'src/lib/llm.ts') dependencies['./modelRouter'] = load('src/lib/modelRouter.ts', { './android': dependencies['./android'], '@tauri-apps/api/core': {} })
   const module = { exports: {} }
   const code = ts.transpileModule(fs.readFileSync(file, 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
@@ -22,9 +23,14 @@ async function until(predicate) {
 const jobs = [], saved = []
 let config = { baseURL: 'https://fixture.invalid', apiKey: 'fixture', model: 'old' }
 const { generationQueue: queue } = load('src/lib/generationQueue.ts', {
-  './documentImport': {},
+  './documentImport': {}, './tags': load('src/lib/tags.ts'), './typedGeneration': {
+    generateTypedDrafts: async (input, config, image, signal) => {
+      const pair = await new Promise(resolve => jobs.push({ word: input.word, config, image, signal, resolve }))
+      return Object.entries(pair).map(([direction, card]) => ({ direction, card, generation: { type: 'word', target: input.word } }))
+    },
+  },
   './llm': { generateCardsWithImage: (word, config, image, signal) => new Promise(resolve => jobs.push({ word, config, signal, resolve })) },
-  './storage': { loadImageGenConfig: async () => null,
+  './storage': { loadImageGenConfig: async () => null, loadSearchKey: () => '',
     loadDecks: async () => [{ id: 'default', name: 'Default' }], loadAITasks: async () => ({ version: 1, tasks: [], migratedImports: true }), saveAITasks: async () => {},
     loadLLMConfig: async () => ({ ...config }), confirmAIDraft: async (id, card) => { saved.push(card.front) } },
 })
@@ -70,7 +76,7 @@ await assert.rejects(full.saveSettings({ newCardsPerDay: 10 }), /本地保存失
 console.log('PASS deletion clears progress; quota failures are surfaced')
 
 const window = { VibeAndroid: { request(id) { this.id = id }, cancelRequest() {} } }
-const { apiFetch } = load('src/lib/android.ts', {}, { window })
+const { apiFetch } = load('src/lib/android.ts', { '@tauri-apps/api/core': {} }, { window })
 for (const status of [204, 205, 304, 200]) {
   const pending = apiFetch('https://example.com/v1/chat/completions', {})
   window.__vibeNativeResponse(window.VibeAndroid.id, status, '', null)
@@ -86,3 +92,14 @@ const { generateCards } = load('src/lib/llm.ts', { './storage': {loadLanguage:()
 } })
 await assert.rejects(generateCards('test', { baseURL: 'https://example.com', apiKey: 'test', model: 'test' }), /无法解析/)
 console.log('PASS malformed AI card fields are rejected')
+
+let imageRequest
+const images = load('src/lib/llm.ts', { './storage': {}, './android': { apiFetch: async (_url, options) => {
+  imageRequest = JSON.parse(options.body)
+  return Response.json({ data: [{ b64_json: 'fixture' }] })
+} } })
+for (const model of ['gpt-image-2', 'chatgpt-image-latest', 'compatible-image']) {
+  assert.equal(await images.generateImage('A study card', { baseURL: 'https://fixture.invalid', apiKey: 'test', model }), 'data:image/png;base64,fixture')
+  assert.equal(imageRequest.response_format, model === 'compatible-image' ? 'b64_json' : undefined)
+}
+console.log('PASS GPT Image and legacy provider request formats')

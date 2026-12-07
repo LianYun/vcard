@@ -38,6 +38,12 @@
   background: var(--ui-surface);
 }
 
+.deck-list.deck-list-embedded {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
 .deck-detail-overview {
   padding: clamp(14px, 3vw, 24px);
 }
@@ -117,6 +123,18 @@
 .deck-list-branch {
   display: flex;
   align-items: center;
+}
+
+.deck-list-actions {
+  display: flex;
+  flex-shrink: 0;
+  padding-inline-end: 6px;
+}
+
+@media (max-width: 480px) {
+  .deck-list-actions {
+    flex-direction: column;
+  }
 }
 
 .deck-list-entry {

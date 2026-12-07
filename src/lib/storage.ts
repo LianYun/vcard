@@ -1,4 +1,18 @@
-// Storage layer: Tauri → SQLite (~/.nuci/vword.db), browser → localStorage fallback.
+// Storage layer: Tauri → SQLite / iCloud event store, browser → localStorage fallback.
+// Note: Kept as a single implementation file for compatibility with vm-based unit tests
+// in scripts/test-*.mjs. Domain-scoped facades are available in src/lib/storage/*.ts.
+//
+// Section Map:
+//   - Cloud Sync & File Actions: loadCloudStatus, authorizeCloudSync, fileStorageAction
+//   - Study & Reviews:           issueNewCards, startNativeStudy, recordReview, loadStudyData, loadReviewHistory, setCardControl, undoReview, loadProgress, saveProgress
+//   - Cards & Tags:              loadCustomCards, loadCard, saveOneCard, updateOneCard, deleteOneCard, saveEditedCard, replaceRegeneratedCard, *LibraryTag
+//   - Settings & Preferences:    loadSettings, saveSettings, savePreferences, loadMeta, saveMeta, *Shortcuts, *AllowFrontRating, *Language, *Theme, *Sidebar*
+//   - AI Providers & Tasks:      readProviderKey, loadProviders, saveProviders, loadLLMConfig, loadImageGenConfig, loadAITasks, saveAITasks, confirmAIDraft
+//   - Daily Stats & Backups:     incrementDailyStat, getDailyStats, listBackups, createBackup, restoreBackup
+//   - Decks & Anki & Imports:    loadDecks, saveDeck, moveCards, deleteDeck, *Anki*, *ImportDocument*, *ImportJobs*
+//   - FSRS Scheduler:            loadSchedulerConfig, saveSchedulerConfig, rescheduleAll
+import type { ImageSettings } from './imageProviders'
+import type { Provider, ProviderDraft, ProviderConfigV2, Route } from './providers'
 
 import { invoke as tauriInvoke } from '@tauri-apps/api/core'
 import type { Card, ImageGenConfig, LLMConfig, ProgressMap, SchedulingState, Settings } from '../types'
@@ -37,7 +51,7 @@ function usesNativeStorage(): Promise<boolean> {
 function cloud<T>(command: string, args?: Record<string, unknown>): Promise<T> {
   return invoke<T>('cloud_storage', { command, args })
 }
-export interface CloudStatus { needsAuthorization?: boolean; enabled: boolean; revision: number; syncRevision?: number; message: string; folder: string }
+export interface CloudStatus { syncing?: boolean; lastSyncAt?: number; needsAuthorization?: boolean; enabled: boolean; revision: number; syncRevision?: number; providerRevision?: string; message: string; folder: string }
 export async function loadCloudStatus(check = false): Promise<CloudStatus | null> {
   return await usesNativeStorage() ? cloud(check ? 'check' : 'status') : null
 }
@@ -529,7 +543,7 @@ export async function saveMeta(meta: Meta): Promise<void> {
 
 // ── LLM Config ──────────────────────────────────────────────────────────
 
-export async function loadLLMConfig(): Promise<LLMConfig | null> {
+async function loadLegacyLLM(): Promise<LLMConfig | null> {
   if (await usesNativeStorage()) {
     const config = await cloud<LLMConfig>('llm')
     return config.baseURL && config.apiKey && config.model ? config : null
@@ -547,44 +561,148 @@ export async function loadLLMConfig(): Promise<LLMConfig | null> {
   return cfg as LLMConfig
 }
 
-export async function saveLLMConfig(config: LLMConfig): Promise<void> {
-  if (await usesNativeStorage()) return cloud('saveLLM', { config })
-  if (IS_TAURI) {
-    await invoke('set_setting', { key: 'llm_base_url', value: config.baseURL })
-    await invoke('set_setting', { key: 'llm_api_key', value: config.apiKey })
-    await invoke('set_setting', { key: 'llm_model', value: config.model })
-    await invoke('set_setting', { key: 'llm_supports_images', value: String(config.supportsImages === true) })
-    return
+const CATALOG = 'vibe-word:providers:v2'
+const credentialKey = 'nuci.device.provider:'
+async function providerRecord(account: string, record?: string): Promise<string | null> {
+  let raw: string | null
+  if (IS_TAURI) raw = await invoke<string>('provider_secret', { account, record: record ?? null })
+  else if (typeof window !== 'undefined' && window.VibeAndroid) raw = window.VibeAndroid.providerSecret(account, record ?? '')
+  else {
+    if (record !== undefined) localStorage.setItem(credentialKey + account, record)
+    raw = localStorage.getItem(credentialKey + account)
   }
-  lsWrite(LS_KEYS.llmConfig, config)
+  if (raw === '!error') throw new Error('无法访问本机凭据')
+  return raw
+}
+async function secret(p: Provider, value?: string): Promise<string> {
+  const raw = await providerRecord(p.id, value === undefined ? undefined : JSON.stringify({ baseURL: p.baseURL, value }))
+  try {
+    const saved = raw && JSON.parse(raw)
+    return saved?.baseURL === p.baseURL && typeof saved.value === 'string' ? saved.value : ''
+  } catch {
+    return ''
+  }
+}
+export function readProviderKey(provider: Provider): Promise<string> {
+  return secret(provider)
+}
+async function readCatalog(): Promise<ProviderConfigV2 | null> {
+  if (await usesNativeStorage()) return cloud('providerCatalog')
+  if (IS_TAURI) {
+    const all = await invoke<Record<string,string>>('get_all_settings')
+    return all[CATALOG] ? JSON.parse(all[CATALOG]) : null
+  }
+  return lsRead(CATALOG, null)
+}
+export async function saveProviders(draft: ProviderDraft): Promise<void> {
+  const { keys, ...catalog } = draft
+  for (const p of catalog.providers) {
+    if (p.kind !== 'api') continue
+    const url = new URL(p.baseURL)
+    if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password || url.search || url.hash) throw new Error('API 地址无效')
+  }
+  for (const p of catalog.providers) {
+    if (p.kind !== 'api') continue
+    if (!(p.id in keys)) continue
+    const value = keys[p.id]
+    if (await secret(p, value) !== value) throw new Error('无法保存本机凭据')
+  }
+  if (await usesNativeStorage()) await cloud('saveProviderCatalog', { catalog })
+  else if (IS_TAURI) await invoke('set_setting', { key: CATALOG, value: JSON.stringify(catalog) })
+  else lsWrite(CATALOG, catalog)
+}
+export async function loadProviders(includeKeys = true): Promise<ProviderDraft> {
+  const catalog = await readCatalog()
+  if (catalog) {
+    if (catalog.version !== 2) throw new Error('模型服务配置版本不受支持')
+    const legacyProvider = catalog.providers.find(p => p.id === 'legacy-api' && p.kind === 'api')
+    if (legacyProvider && !await providerRecord(legacyProvider.id)) {
+      const legacy = await loadLegacyLLM()
+      if (legacy?.baseURL === legacyProvider.baseURL && !await providerRecord(legacyProvider.id)) {
+        if (await secret(legacyProvider, legacy.apiKey) !== legacy.apiKey) throw new Error('无法保存本机凭据')
+      }
+    }
+    if (!includeKeys) return { ...catalog, keys: {} }
+    const keys = Object.fromEntries(await Promise.all(catalog.providers.filter(p => p.kind === 'api').map(async p => [p.id, await secret(p)])))
+    return { ...catalog, keys }
+  }
+  const { emptyProviders } = await import('./providers')
+  const draft = emptyProviders()
+  const old = await loadLegacyLLM()
+  if (old) {
+    draft.providers.push({ id: 'legacy-api', kind: 'api', enabled: true, name: 'API', baseURL: old.baseURL })
+    draft.models.push({ id: 'legacy-model', providerId: 'legacy-api', model: old.model, supportsImages: !!old.supportsImages })
+    draft.order.push('legacy-model')
+    draft.keys['legacy-api'] = old.apiKey
+    await saveProviders(draft)
+    if (!IS_TAURI) localStorage.removeItem(LS_KEYS.llmConfig)
+    else if (!await usesNativeStorage()) await invoke('set_setting', { key: 'llm_api_key', value: '' })
+  }
+  return draft
+}
+export async function loadLLMConfig(): Promise<Route | null> {
+  const { candidates } = await import('./providers')
+  const list = candidates(await loadProviders())
+  return list.length ? { candidates: list, supportsImages: list.some(c => c.supportsImages) } : null
 }
 
 // ── Image Generation Config ─────────────────────────────────────────────
 
 export async function loadImageGenConfig(): Promise<ImageGenConfig | null> {
-  if (await usesNativeStorage()) {
-    const config = await cloud<ImageGenConfig>('image')
-    return config.baseURL && config.apiKey && config.model ? config : null
-  }
-  if (IS_TAURI) {
-    const all = await invoke<Record<string, string>>('get_all_settings')
-    const baseURL = all['image_base_url']
-    const apiKey = all['image_api_key']
-    const model = all['image_model']
-    if (!baseURL || !apiKey || !model) return null
-    return { baseURL, apiKey, model }
-  }
-  const cfg = lsRead<Partial<ImageGenConfig>>(LS_KEYS.imageConfig, {})
-  if (!cfg.baseURL || !cfg.apiKey || !cfg.model) return null
-  return cfg as ImageGenConfig
+  const config = await loadImageSettings()
+  const { baseURL, apiKey, model } = config
+  return baseURL && apiKey && model ? { baseURL, apiKey, model } : null
 }
 
-export async function saveImageGenConfig(config: ImageGenConfig): Promise<void> {
+export async function loadImageSettings(): Promise<ImageSettings> {
+  const config = await readImageSettings()
+  if (!config.imageProviders) return config
+  const draft = config.imageProviders
+  const keys: Record<string, string> = {}
+  for (const provider of draft.providers) {
+    const local = { ...provider, id: 'image-' + provider.id }
+    if (provider.kind === 'api' && provider.id === 'legacy-image' && draft.keys?.[provider.id] === undefined
+        && await usesNativeStorage() && !await providerRecord(local.id)) {
+      const legacy = await cloud<ImageGenConfig | null>('legacyImage')
+      if (legacy?.baseURL === provider.baseURL && legacy.apiKey && legacy.model && !await providerRecord(local.id)) {
+        if (await secret(local, legacy.apiKey) !== legacy.apiKey) throw new Error('无法保存本机凭据')
+      }
+    }
+    keys[provider.id] = draft.keys?.[provider.id] ?? await secret(local)
+  }
+  const { imageSettings } = await import('./imageProviders')
+  return imageSettings({ ...draft, keys })
+}
+
+async function readImageSettings(): Promise<ImageSettings> {
+  const empty = { baseURL: '', apiKey: '', model: '' }
+  if (await usesNativeStorage()) return cloud<ImageSettings>('image')
+  if (IS_TAURI) {
+    const all = await invoke<Record<string, string>>('get_all_settings')
+    if (all.image_settings_v2) return JSON.parse(all.image_settings_v2)
+    return { baseURL: all.image_base_url ?? '', apiKey: all.image_api_key ?? '', model: all.image_model ?? '' }
+  }
+  return { ...empty, ...lsRead<ImageSettings>(LS_KEYS.imageConfig, empty) }
+}
+
+async function persistImageKeys(value: ImageSettings): Promise<ImageSettings> {
+  const { imageDraft } = await import('./imageProviders')
+  const draft = imageDraft(value)
+  for (const provider of draft.providers) {
+    const key = draft.keys[provider.id]
+    if (key !== undefined && await secret({ ...provider, id: 'image-' + provider.id }, key) !== key)
+      throw new Error('无法保存本机凭据')
+  }
+  // Shared selection describes the model even on a device without its key.
+  const { selectedImageModel } = await import('./imageProviders')
+  return { ...selectedImageModel(draft), apiKey: '', imageProviders: { ...draft, keys: {} } }
+}
+
+export async function saveImageGenConfig(value: ImageSettings): Promise<void> {
+  const config = await persistImageKeys(value)
   if (await usesNativeStorage()) return cloud('saveImage', { config })
   if (IS_TAURI) {
-    await invoke('set_setting', { key: 'image_base_url', value: config.baseURL })
-    await invoke('set_setting', { key: 'image_api_key', value: config.apiKey })
-    await invoke('set_setting', { key: 'image_model', value: config.model })
+    await invoke('set_setting', { key: 'image_settings_v2', value: JSON.stringify(config) })
     return
   }
   lsWrite(LS_KEYS.imageConfig, config)
@@ -642,6 +760,14 @@ export function saveShortcuts(value: import('./shortcuts').Shortcuts): void {
   window.dispatchEvent(new Event('vibe-shortcuts-changed'))
 }
 
+export function loadAllowFrontRating(): boolean {
+  return lsRead<unknown>('vibe-word:allow-front-rating:v1', false) === true
+}
+export function saveAllowFrontRating(value: boolean): void {
+  lsWrite('vibe-word:allow-front-rating:v1', value)
+  window.dispatchEvent(new Event('vibe-study-prefs-changed'))
+}
+
 // Interface language is a device preference, separate from synced study settings.
 export type LanguagePreference = 'system' | 'zh-Hans' | 'en'
 export function loadLanguage(): LanguagePreference {
@@ -690,14 +816,13 @@ export async function loadImportImage(id: string): Promise<string> { return clou
 
 // The settings page commits the whole draft; native model/study events share one batch.
 export async function savePreferences(value: {
-  limit: number; studyDeckId?: string | null; studyScope: import('../types').StudyScope; llm: LLMConfig; image: ImageGenConfig; cloud: boolean | null; language: LanguagePreference
+  limit: number; studyDeckId?: string | null; studyScope: import('../types').StudyScope; image?: ImageSettings; cloud: boolean | null; language: LanguagePreference
 }): Promise<void> {
   if (await usesNativeStorage()) {
-    await cloud('savePreferences', { limit: value.limit, studyScope: value.studyScope, studyDeckId: value.studyDeckId ?? null, llm: value.llm, image: value.image, enabled: value.cloud })
+    await cloud('savePreferences', { limit: value.limit, studyScope: value.studyScope, studyDeckId: value.studyDeckId ?? null, image: value.image ? await persistImageKeys(value.image) : null, enabled: value.cloud })
   } else {
     await saveSettings({ newCardsPerDay: value.limit, studyScope: value.studyScope, studyDeckId: value.studyDeckId ?? null })
-    await saveLLMConfig(value.llm)
-    await saveImageGenConfig(value.image)
+    if (value.image) await saveImageGenConfig(value.image)
   }
 }
 

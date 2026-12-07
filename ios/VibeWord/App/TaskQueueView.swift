@@ -92,9 +92,24 @@ struct AITaskDetail: View {
     @State private var error: String?
     @State private var editing: AIDraft?
     @State private var guidance = ""
+    @State private var cardType: StudyCardType?
     @State private var regenerating = false
     @State private var deleting = false
     @State private var completed = false
+    private func draftTitle(_ draft: AIDraft) -> String {
+        if draft.direction == "replacement" { return "新版本" }
+        if let type = draft.generation?.type, [.comparison, .pronunciation, .sentence].contains(type) { return type.label }
+        return draft.direction == "cnToEn" ? "中 → 英" : "英 → 中"
+    }
+    @ViewBuilder
+    private func generationDetails(_ generation: StudyGeneration, draft: AIDraft) -> some View {
+        Text(L(generation.type.label)).font(.subheadline.bold())
+        if generation.audioWarning == true { Text(L("原录音已保留，请核对其读音和当前考点。")).font(.caption) }
+        if generation.imageFailed == true && draft.status == "ready" {
+            Text(L("图片生成失败，文字草稿可审核。")).font(.caption)
+            Button(L("重试配图")) { action { try await store.retryAIImage(taskID: taskID, draftID: draft.id) } }
+        }
+    }
     private var task: AITask? { store.tasks.first { $0.id == taskID } }
     private var draft: AIDraft? { task?.drafts.first { $0.id == draftID } }
     private var acceptedCards: [Card] {
@@ -108,6 +123,13 @@ struct AITaskDetail: View {
                     if let task {
                         Text(task.word).font(.title2.bold()).id("top")
                         Text(([L(aiStatusLabel(task.status))] + [task.model].compactMap { $0 }.filter { !$0.isEmpty }).joined(separator: " · ")).font(.subheadline).foregroundStyle(.secondary)
+                        if let attempts = task.modelAttempts, !attempts.isEmpty {
+                            DisclosureGroup("模型调用记录") {
+                                ForEach(Array(attempts.enumerated()), id: \.offset) { _, attempt in
+                                    Text(attempt.model + " · " + (attempt.error ?? "成功")).font(.caption)
+                                }
+                            }
+                        }
                         if !task.requirements.isEmpty { DisclosureGroup(L("生成要求")) { Text(task.requirements) } }
                         if let warning = task.warning { Text(localizedMessage(warning)).foregroundStyle(.orange) }
                         if let error = task.error { Text(localizedMessage(error)).foregroundStyle(.red) }
@@ -118,10 +140,10 @@ struct AITaskDetail: View {
                                 HStack {
                                     ForEach(task.drafts) { item in
                                         Button {
-                                            draftID = item.id; error = nil; guidance = ""; regenerating = false
+                                            draftID = item.id; error = nil; guidance = ""; cardType = nil; regenerating = false
                                         } label: {
                                             VStack(alignment: .leading, spacing: 4) {
-                                                Text(L(item.direction == "enToCn" ? "英 → 中" : item.direction == "cnToEn" ? "中 → 英" : "新版本"))
+                                                Text(L(draftTitle(item)))
                                                 Text(L(item.status == "ready" ? "待审核" : item.status == "accepted" ? "已入库" : "已丢弃")).font(.caption)
                                             }.padding(.vertical, 4)
                                         }.buttonStyle(.bordered).tint(draftID == item.id ? .indigo : .secondary)
@@ -136,12 +158,13 @@ struct AITaskDetail: View {
                             }
                             Text(L("牌组") + " · " + store.library.deckPath(draft.card.deckId ?? "default")).font(.caption).foregroundStyle(.secondary)
                             if let tags = draft.card.tags, !tags.isEmpty { Text(tags.joined(separator: " · ")).font(.caption).foregroundStyle(.indigo) }
+                            if let generation = draft.generation { generationDetails(generation, draft: draft) }
                             face("题面", content: draft.card.front)
                             face("答案", content: draft.card.back)
                             if let example = draft.card.example, !example.isEmpty { face("例句", content: example) }
                             if draft.status == "ready" {
                                 if !store.library.decks.contains(where: { $0.id == (draft.card.deckId ?? "default") }) { Text(L("牌组不存在，请重新选择")).foregroundStyle(.red) }
-                                Text(L(task.kind == "replacement" ? "确认后替换原卡，学习进度保留。" : "仅确认当前这张卡片，其他草稿继续等待审核。")).font(.caption).foregroundStyle(.secondary)
+                                Text(L(draft.direction == "replacement" && task.kind == "replacement" ? "确认后替换原卡，学习进度保留。" : "仅确认当前这张卡片，其他草稿继续等待审核。")).font(.caption).foregroundStyle(.secondary)
                             }
                         }
                     } else { ContentUnavailableView(L("任务已移除"), systemImage: "tray") }
@@ -165,10 +188,11 @@ struct AITaskDetail: View {
         .sheet(isPresented: $regenerating) {
             NavigationStack {
                 Form {
+                    StudyCardTypePicker(selection: $cardType)
                     TextField(L("生成要求"), text: $guidance, axis: .vertical).lineLimit(4...8)
                     if let error { Text(localizedMessage(error)).foregroundStyle(.red) }
                     Button(L("提交重新生成任务")) {
-                        action { try await store.enqueueDraft(taskID: taskID, draftID: draftID, requirements: guidance); guidance = ""; regenerating = false }
+                        action { try await store.enqueueDraft(taskID: taskID, draftID: draftID, requirements: guidance, cardType: cardType); guidance = ""; cardType = nil; regenerating = false }
                     }.disabled(busy)
                 }.navigationTitle(L("重新生成草稿"))
                     .toolbar { Button(L("关闭")) { regenerating = false }.disabled(busy) }
@@ -218,7 +242,7 @@ struct AITaskDetail: View {
     }
     private func confirmButton(_ task: AITask, _ draft: AIDraft) -> some View {
         Button { action(advance: true) { try await store.confirmAI(taskID: task.id, draftID: draft.id) } } label: {
-            Text(L(busy ? "正在保存…" : task.kind == "replacement" ? "确认替换" : "入库当前卡")).frame(maxWidth: .infinity).padding(.vertical, 4)
+            Text(L(busy ? "正在保存…" : draft.direction == "replacement" && task.kind == "replacement" ? "确认替换" : "入库当前卡")).frame(maxWidth: .infinity).padding(.vertical, 4)
         }.buttonStyle(.borderedProminent).disabled(!store.library.decks.contains { $0.id == (draft.card.deckId ?? "default") }).accessibilityIdentifier("ai.confirm")
     }
     private func face(_ title: String, content: String) -> some View {

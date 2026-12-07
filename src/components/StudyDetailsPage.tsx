@@ -1,3 +1,4 @@
+import { TodayBackButton } from './TodayBackButton'
 import { StudyCalendar } from './StudyCalendar'
 import type { StudyDetailsSnapshot } from '../hooks/useLibrarySnapshot'
 import { useEffect, useMemo, useState } from 'react'
@@ -29,10 +30,10 @@ export function StudyDetailsPage({page,onAhead,onExit,embedded=false,snapshot,lo
   const matches=useMemo(() => page === 'ahead' && data ? aheadCards(cards,data.progress,data.controls,days) : [], [page,cards,data,days,today])
   return <section className={embedded ? "study-records" : "browse-page"}>
     {!embedded && <header className="browse-header" data-tauri-drag-region><div className="browse-header-inner">
-      <button autoFocus className="btn-secondary" onClick={onExit}>{t('返回我的卡片')}</button><h1 className="focus-page-title">{t(page==='ahead'?'提前学习':'学习数据')}</h1>
+      <TodayBackButton onExit={onExit} /><h1 className="focus-page-title">{t(page==='ahead'?'提前学习':'学习数据')}</h1>
     </div></header>}
     <div className={embedded ? undefined : "browse-content"}>
-      {page==='stats'&&data&&<StudyCalendar cards={cards} data={data} />}
+      {page==='stats'&&data&&<StudyCalendar cards={cards} data={data} onAhead={onAhead} />}
       <div className={`study-hub study-details${page==='stats' ? ' calendar-load-status' : ' app-surface'}`} aria-busy={!data&&!displayError}>
         {displayError&&<p role="alert" className="text-red-600">{displayError}</p>}
         {page==='stats'&&!data&&!displayError&&<p role="status">{t('准备中…')}</p>}
@@ -42,7 +43,10 @@ export function StudyDetailsPage({page,onAhead,onExit,embedded=false,snapshot,lo
       <div className="study-segments" aria-label={t('提前学习天数')}>{[1,2,3,4,5].map(n=><button aria-pressed={days===n} key={n} onClick={()=>setDays(n)}>{n} {t('天')}</button>)}</div>
       <div className="study-ahead-summary"><div><strong>{matches.length}</strong> {t('张可提前学习')}<p>{addDays(today,1)} — {addDays(today,days)}</p></div><button className="btn-primary" disabled={!matches.length} onClick={()=>onAhead(days)}>{t('开始提前学习')}</button></div>
       <p>{t('暂停、今天跳过及等待短间隔重学的卡片不会加入。')}</p>
-      {matches.length ? <ul className="study-preview-list">{matches.slice(0,5).map(c=><li key={c.id}><span>{c.front.split('\n')[0]}</span><time>{data?.progress[c.id].due}</time></li>)}</ul>:<div className="study-empty">{t('这个时间范围内没有待复习卡片，可以换一个天数。')}</div>}
+      {matches.length ? <>
+        <ul className="study-preview-list">{matches.slice(0,5).map(c=><li key={c.id}><span>{c.front.split('\n')[0]}</span><time>{data?.progress[c.id].due}</time></li>)}</ul>
+        {matches.length > 5 && <p className="section-copy">{t('仅预览前 5 张，共 {0} 张', matches.length)}</p>}
+      </> : <div className="study-empty">{t('这个时间范围内没有待复习卡片，可以换一个天数。')}</div>}
     </div>}
       </div>
     </div>

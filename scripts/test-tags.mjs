@@ -42,12 +42,16 @@ const mod = { exports: {} }
 const source = ts.transpileModule(fs.readFileSync('src/components/BrowsePage.tsx', 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2022 } }).outputText
 const dependencies = {
   './AppSelect': { AppSelect: () => {} },
+  './TodayBackButton': { TodayBackButton: () => null },
+  './AppSelect': { AppSelect: () => null },
+  './BrowseSession.css': {},
+  '../lib/decks': load('src/lib/decks.ts', {'./sm2': load('src/lib/sm2.ts', {'./date': load('src/lib/date.ts')})}),
   './CardEditor': { useCardEditor: () => () => {} },
   '../lib/cardStore': { allCards: async () => cards },
   '../hooks/useShortcuts': { useShortcuts: () => ({}) },
   '../lib/shortcuts': { shortcutAction: () => null },
   react: { useEffect() {}, useState(initial) { const key = cursor++; if (!(key in state)) state[key] = typeof initial === 'function' ? initial() : initial; return [state[key], value => { state[key] = typeof value === 'function' ? value(state[key]) : value }] } },
-  '../lib/storage': {loadStudyData:async()=>({controls:{},reviews:[],progress:{},issued:{}})}, '../lib/study': load('src/lib/study.ts',{'./forgotten': load('src/lib/forgotten.ts', {'./date':date}), './date':date,'./sm2':sm2,'./decks': load('src/lib/decks.ts', {'./sm2': load('src/lib/sm2.ts', {'./date': load('src/lib/date.ts')})}), './tags':tags}),
+  '../lib/storage': { loadDecks: async () => [], loadStudyData: async () => ({ controls: {}, reviews: [], progress: {}, issued: {} }) }, '../lib/study': load('src/lib/study.ts',{'./forgotten': load('src/lib/forgotten.ts', {'./date':date}), './date':date,'./sm2':sm2,'./decks': load('src/lib/decks.ts', {'./sm2': load('src/lib/sm2.ts', {'./date': load('src/lib/date.ts')})}), './tags':tags}),
   'react/jsx-runtime': { jsx, jsxs: jsx }, '../lib/i18n': { t: x => x }, '../lib/tags': tags, './CardView': { CardView },
 }
 vm.runInNewContext(source, { module: mod, exports: mod.exports, require: name => { if(name==='./fsrs') return fsrsTestDependency; if(name==='./forgotten') return load('src/lib/forgotten.ts', {'./date': load('src/lib/date.ts')}); assert.ok(name in dependencies, `Unexpected dependency: ${name}`); return dependencies[name] } })
@@ -57,14 +61,14 @@ const allBefore = JSON.stringify([...data])
 render()
 assert.ok(!elements.some(e => e.type === CardView), 'Enter selection before showing cards')
 elements.filter(e => e.type === 'input')[0].props.onChange({ target: { checked: false } }); render()
-assert.equal(button('开始快速学习').disabled, true, 'Empty selection cannot start')
+assert.equal(button('开始浏览').disabled, true, 'Empty selection cannot start')
 // Select two overlapping tags: card a should appear once, untagged c should stay out.
 elements.filter(e => e.type === 'input')[2].props.onChange()
 render()
 elements.filter(e => e.type === 'input')[3].props.onChange()
 render()
-button('开始快速学习').onClick(); render()
-assert.equal(state[6].length, 2)
+button('开始浏览').onClick(); render()
+assert.equal(state[8].length, 2)
 let face = elements.find(e => e.type === CardView).props
 const firstCard = face.card.id
 assert.ok(['a','b'].includes(firstCard)); assert.equal(face.flipped, false)
@@ -75,9 +79,9 @@ assert.equal(face.card.id, firstCard === 'a' ? 'b' : 'a'); assert.equal(face.fli
 assert.equal(button('下一张').disabled, true)
 button('上一张').onClick(); render()
 assert.equal(elements.find(e => e.type === CardView).props.flipped, false)
-button('重新选择标签').onClick(); render()
+button('调整筛选').onClick(); render()
 elements.filter(e => e.type === 'input')[0].props.onChange({ target: { checked: true } }); render()
-button('开始快速学习').onClick(); render()
-assert.equal(state[6].length, 3, 'All includes untagged cards')
+button('开始浏览').onClick(); render()
+assert.equal(state[8].length, 3, 'All includes untagged cards')
 assert.equal(JSON.stringify([...data]), allBefore)
 console.log('PASS tag normalization, scoped scheduling, shared budget, persistence, multi-tag union, flip reset, and read-only quick learning')
